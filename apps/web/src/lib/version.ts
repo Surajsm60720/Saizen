@@ -16,6 +16,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'A redesigned Saizen',
     highlights: [
       'Open sources for your next episode directly from Home.',
+      'Pick a verified stream while other sources load and review recent results in Modules → Health.',
       'Find shows with search suggestions, filters and a schedule that puts upcoming episodes first.',
       'Switch between About, Relations and Episodes on title pages.',
       'Use the updated player controls and see active downloads first.'

@@ -131,6 +131,7 @@ export async function installSaizenBridge(): Promise<void> {
     deleteSecureItem(o: { key: string }): Promise<void>
   }>('SaizenAuth')
 
+  let sourceRequestId = 0
   const SaizenModules = registerPlugin<{
     listModules(): Promise<{ modules: InstalledModule[] }>
     browseModuleCatalog(): Promise<{ entries: ModuleCatalogEntry[] }>
@@ -147,7 +148,11 @@ export async function installSaizenBridge(): Promise<void> {
     setModuleEnabled(o: { id: string; enabled: boolean }): Promise<{ ok?: boolean }>
     reorderModules(o: { ids: string[] }): Promise<{ modules: InstalledModule[] }>
     removeModule(o: { id: string }): Promise<{ modules: InstalledModule[] }>
-    resolveStreams(o: ResolveStreamsOptions): Promise<{ candidates: StreamCandidate[] }>
+    addListener(
+      event: 'sourcesReady',
+      cb: (data: { requestId: string; candidates: StreamCandidate[] }) => void
+    ): Promise<{ remove: () => Promise<void> }>
+    resolveStreams(o: ResolveStreamsOptions & { requestId?: string }): Promise<{ candidates: StreamCandidate[] }>
     resolveStreamsBatch(
       o: ResolveStreamsBatchOptions
     ): Promise<{ results: ResolveStreamsBatchEntry[] }>
@@ -274,9 +279,21 @@ export async function installSaizenBridge(): Promise<void> {
       const { modules } = await SaizenModules.removeModule({ id })
       return modules ?? []
     },
-    async resolveStreams(options) {
-      const { candidates } = await SaizenModules.resolveStreams(options)
-      return candidates ?? []
+    async resolveStreams(options, onReady) {
+      const requestId = onReady ? String(++sourceRequestId) : undefined
+      let active = true
+      const listener = onReady && requestId
+        ? await SaizenModules.addListener('sourcesReady', (data) => {
+            if (active && data.requestId === requestId) onReady(data.candidates)
+          }).catch(() => undefined)
+        : undefined
+      try {
+        const { candidates } = await SaizenModules.resolveStreams({ ...options, requestId })
+        return candidates ?? []
+      } finally {
+        active = false
+        await listener?.remove().catch(() => undefined)
+      }
     },
     async resolveStreamsBatch(options) {
       const { results } = await SaizenModules.resolveStreamsBatch(options)

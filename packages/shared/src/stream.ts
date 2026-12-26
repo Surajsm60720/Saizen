@@ -4,6 +4,7 @@ import type { PlayerHint } from './torrent'
 export type StreamKind = 'hls' | 'mp4' | 'other'
 
 export interface StreamCandidate {
+  incomplete?: boolean
   url: string
   headers?: Record<string, string>
   quality?: string
@@ -29,6 +30,9 @@ export interface ResolveStreamsOptions {
   episode: number
   idMal?: number | null
   query?: string
+  aliases?: string[]
+  expectedEpisodes?: number
+  format?: string
   /** When true, resolve via lastGood module first (for offline queue). Watch keeps parallel fan-out. */
   fast?: boolean
   /** Include installed NSFW modules in resolve (adult titles only). */
@@ -41,6 +45,9 @@ export interface ResolveStreamsBatchOptions {
   episodes: number[]
   idMal?: number | null
   query?: string
+  aliases?: string[]
+  expectedEpisodes?: number
+  format?: string
   allowNsfw?: boolean
 }
 
@@ -80,6 +87,13 @@ export interface ModuleCatalogEntry {
 
 /** Module installed via SaizenModules bridge; script cached on device. */
 export interface InstalledModule {
+  health?: {
+    attempts: number
+    successes: number
+    height: number
+    incomplete: boolean
+    last: 'ready' | 'noMatch' | 'missing' | 'empty' | 'unavailable' | 'error'
+  }
   id: string
   name: string
   scriptUrl: string

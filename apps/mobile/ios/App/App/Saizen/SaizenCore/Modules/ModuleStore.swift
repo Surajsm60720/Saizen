@@ -272,6 +272,7 @@ public final class ModuleStore: @unchecked Sendable {
     }
     try persistLocked()
     try persistLastGoodLocked()
+    ModuleHealth.shared.clear(id)
     try? FileManager.default.removeItem(at: fileURL)
   }
 

@@ -57,8 +57,8 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [testQuery, setTestQuery] = useState(showNsfw ? 'Overflow' : 'Naruto')
-  const [tab, setTab] = useState<'installed' | 'browse'>('installed')
+  const [testQuery, setTestQuery] = useState(showNsfw ? 'Overflow' : 'Hyouge Mono')
+  const [tab, setTab] = useState<'installed' | 'browse' | 'health'>('installed')
   const [enabledOnly, setEnabledOnly] = useState(false)
   const [streamTypeFilter, setStreamTypeFilter] = useState('all')
   const [qualityFilter, setQualityFilter] = useState('all')
@@ -256,6 +256,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
         query: testQuery.trim() || undefined
       })
       setStatus(`${name}: ${result.message}`)
+      await refreshInstalled()
     } catch (e) {
       setStatus(`${name}: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -680,15 +681,56 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
 
       <Tabs
         value={tab}
-        onValueChange={(value) => setTab(value === 'browse' ? 'browse' : 'installed')}
+        onValueChange={(value) => setTab(value === 'health' || value === 'browse' ? value : 'installed')}
         className="mt-4"
       >
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="installed">
-            Installed ({filteredInstalled.length})
+        <TabsList className={showNsfw ? "grid min-h-11 w-full grid-cols-2" : "grid min-h-11 w-full grid-cols-3"}>
+          <TabsTrigger className="px-1" value="installed">
+            Installed
           </TabsTrigger>
-          <TabsTrigger value="browse">Browse ({filteredCatalog.length})</TabsTrigger>
+          <TabsTrigger className="px-1" value="browse">Browse</TabsTrigger>
+          {!showNsfw && <TabsTrigger className="px-1" value="health">Health</TabsTrigger>}
         </TabsList>
+
+        {!showNsfw && (
+          <TabsContent value="health" className="mt-5">
+            <h2 className="text-section">Playback checks</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Each source shows up to 20 recent checks on this device. A check passes when a video opens.
+            </p>
+            {!filteredInstalled.length && (
+              <p className="mt-4 text-sm">{loading ? 'Loading…' : sourceOrder.length ? 'No matching sources.' : 'Install a source in Browse to start checking streams.'}</p>
+            )}
+            <ul className="mt-2 divide-y divide-border/60">
+              {filteredInstalled.map(({ id, name, health, enabled }) => (
+                <li key={id} className="py-4">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="min-w-0 break-words text-[15px] font-semibold">{name}{!enabled && ' · Off'}</h3>
+                    {health && (
+                      <span className="shrink-0 text-sm tabular-nums">
+                        {health.successes} of {health.attempts} passed
+                      </span>
+                    )}
+                  </div>
+                  {health && (
+                    <div aria-hidden="true" className="my-2 h-1 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full bg-primary" style={{ width: `${100 * health.successes / health.attempts}%` }} />
+                    </div>
+                  )}
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {health ? [
+                      { ready: 'Last check passed', noMatch: 'No matching title', missing: 'Episode missing',
+                        unavailable: 'Video didn’t open', empty: 'No stream returned', error: 'Source error' }[health.last],
+                      health.height > 0 && `${health.height}p`,
+                      health.incomplete && health.last !== 'missing' && 'Incomplete episode list'
+                    ].filter(Boolean).join(' · ') : 'No checks yet'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            {filteredInstalled.length > 0 && <p className="text-meta">Choose an episode or use Test in Installed to update these results.</p>}
+          </TabsContent>
+        )}
 
         <TabsContent value="installed" className="mt-4 space-y-2">
           {filteredInstalled.length > 0 ? <h2 className="text-section">Source order</h2> : null}
@@ -915,6 +957,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold">{entry.sourceName}</div>
+                      {entry.id.startsWith('backup-') && <p className="text-meta">Backup catalog · Community source</p>}
                       <div className="mt-1 flex flex-wrap gap-1.5">
                         {entry.streamType ? (
                           <Badge variant="outline">{entry.streamType}</Badge>
@@ -1011,7 +1054,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
               <Input
                 id="test-query"
                 className="min-h-11"
-                placeholder={showNsfw ? 'Overflow' : 'Naruto'}
+                placeholder={showNsfw ? 'Overflow' : 'Hyouge Mono'}
                 value={testQuery}
                 onChange={(e) => setTestQuery(e.target.value)}
               />

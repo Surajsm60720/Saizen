@@ -165,7 +165,7 @@ export interface SaizenNative {
   reorderModules?(ids: string[]): Promise<InstalledModule[]>
   removeModule?(id: string): Promise<InstalledModule[]>
   /** Ranked CDN stream candidates from enabled modules. */
-  resolveStreams?(options: ResolveStreamsOptions): Promise<StreamCandidate[]>
+  resolveStreams?(options: ResolveStreamsOptions, onReady?: (streams: StreamCandidate[]) => void): Promise<StreamCandidate[]>
   /** Batch resolve for offline queue — one show lookup, many episodes. */
   resolveStreamsBatch?(
     options: ResolveStreamsBatchOptions

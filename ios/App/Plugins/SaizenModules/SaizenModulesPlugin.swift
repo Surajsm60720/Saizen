@@ -432,16 +432,28 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
             anilistId: anilistId,
             episode: episode,
             query: query,
+            aliases: call.getArray("aliases", String.self) ?? [],
+            expectedEpisodes: call.getInt("expectedEpisodes"),
+            format: call.getString("format"),
             allowNsfw: allowNsfw
           )
         } else {
+          let requestId = call.getString("requestId")
           candidates = try await StreamResolver.shared.resolve(
             title: title,
             anilistId: anilistId,
             episode: episode,
             query: query,
+            aliases: call.getArray("aliases", String.self) ?? [],
+            expectedEpisodes: call.getInt("expectedEpisodes"),
+            format: call.getString("format"),
             allowNsfw: allowNsfw
-          )
+          ) { ready in
+            guard let requestId else { return }
+            self.notifyListeners("sourcesReady", data: [
+              "requestId": requestId, "candidates": ready.map(Self.encodeCandidate)
+            ])
+          }
         }
         self.resolve(call, ["candidates": candidates.map { Self.encodeCandidate($0) }])
       } catch {
@@ -475,6 +487,9 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
           anilistId: anilistId,
           episodes: episodes,
           query: query,
+          aliases: call.getArray("aliases", String.self) ?? [],
+          expectedEpisodes: call.getInt("expectedEpisodes"),
+          format: call.getString("format"),
           allowNsfw: allowNsfw
         )
         self.resolve(call, ["results": results])
@@ -512,6 +527,9 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
             anilistId: anilistId,
             episode: episode,
             query: query,
+            aliases: call.getArray("aliases", String.self) ?? [],
+            expectedEpisodes: call.getInt("expectedEpisodes"),
+            format: call.getString("format"),
             presenter: root,
             spawn: spawn,
             allowNsfw: allowNsfw
@@ -565,6 +583,7 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
       "nsfw": m.nsfw
     ]
     if let baseUrl = m.baseUrl { dict["baseUrl"] = baseUrl }
+    if !m.nsfw { dict["health"] = ModuleHealth.shared.snapshot(m.id) }
     if let at = m.lastSuccessAt {
       dict["lastSuccessAt"] = isoFormatter.string(from: at)
     }
@@ -594,6 +613,7 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
       "kind": c.kind.rawValue
     ]
     if let quality = c.quality { dict["quality"] = quality }
+    if c.incomplete == true { dict["incomplete"] = true }
     if let title = c.title { dict["title"] = title }
     if let subtitle = c.subtitle { dict["subtitle"] = subtitle.absoluteString }
     return dict
@@ -621,6 +641,15 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
   private static func runModuleTest(id: String, query: String?) async throws -> [String: Any] {
     guard let module = ModuleStore.shared.list().first(where: { $0.id == id }) else {
       throw ModuleStoreError.notFound(id)
+    }
+
+    if !module.nsfw, let query, !query.isEmpty {
+      let lookup = ShowLookup(query, query: nil, aliases: [], expected: nil, format: nil, id: 0)
+      let streams = await StreamResolver.resolveOnModule(module, lookup: lookup, episodes: [1])
+      let best = streams[1]?.map { StreamResolver.parseQuality($0.quality) }.max() ?? 0
+      return ["ok": best > 0, "message": best > 0
+        ? "Episode 1 opened at up to \(best)p."
+        : "No verified stream for episode 1. Check Health for details."]
     }
 
     let scriptSource = try await ModuleStore.shared.loadScriptSource(for: id)

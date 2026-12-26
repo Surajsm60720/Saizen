@@ -78,6 +78,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+function streamMetadata(media: AnimeMedia) {
+  const { romaji, english, native } = media.title
+  return {
+    aliases: [romaji, english, ...(media.synonyms ?? []).slice(0, 2), native]
+      .filter((name): name is string => !!name?.trim()),
+    expectedEpisodes: media.status === 'FINISHED' ? media.episodes ?? undefined
+      : media.nextAiringEpisode?.episode ? media.nextAiringEpisode.episode - 1 : undefined,
+    format: media.format ?? undefined
+  }
+}
+
 function isAdultMedia(media: AnimeMedia): boolean {
   if (media.isAdult) return true
   const genres = Array.isArray(media.genres) ? media.genres : []
@@ -682,7 +693,7 @@ function AnimeDetail() {
       setSheetOpen(true)
       setStreamCandidates([])
       setStreamsSearching(true)
-      setStreamStatus(`Searching streams for episode ${ep.number}…`)
+      setStreamStatus(`Checking streams for episode ${ep.number}…`)
 
       const query =
         media.title.romaji || media.title.english || displayTitle(media)
@@ -704,24 +715,29 @@ function AnimeDetail() {
           const names: Record<string, string> = {}
           for (const m of modules) names[m.id] = m.name
           setModuleNames(names)
-          const enabled = modules.filter((m) => m.enabled)
+          const enabled = modules.filter((m) => m.enabled && !m.nsfw)
           if (!enabled.length) {
             setStreamCandidates([])
             setStreamStatus('Install modules in Settings → Modules')
             return
           }
           const candidates = await native.resolveStreams({
+            ...streamMetadata(media),
             title: displayTitle(media),
             anilistId: media.id,
             episode: ep.number,
             idMal: media.idMal ?? null,
             query,
             allowNsfw: false
+          }, (ready) => {
+            if (request !== sourceRequest.current || !ready.length) return
+            setStreamCandidates(ready)
+            setStreamStatus('Checking other sources…')
           })
           if (request !== sourceRequest.current) return
           const list = candidates ?? []
           setStreamCandidates(list)
-          setStreamStatus(list.length ? '' : 'No streams found. Try another source in Modules.')
+          setStreamStatus(list.length ? '' : 'No source passed the playback check. Try another module.')
         } catch (e) {
           if (request !== sourceRequest.current) return
           setStreamCandidates([])
@@ -821,6 +837,7 @@ function AnimeDetail() {
       if (native.resolveStreamsBatch) {
         toast.message(`Finding streams for ${total} episode${total === 1 ? '' : 's'}…`)
         const batch = await native.resolveStreamsBatch({
+          ...streamMetadata(media),
           title: displayTitle(media),
           anilistId: media.id,
           episodes: pending.map((ep) => ep.number),
@@ -849,6 +866,7 @@ function AnimeDetail() {
           try {
             const candidates =
               (await native.resolveStreams({
+                ...streamMetadata(media),
                 title: displayTitle(media),
                 anilistId: media.id,
                 episode: ep.number,
@@ -950,6 +968,8 @@ function AnimeDetail() {
     }
   ): Promise<boolean> {
     if (!media || !selected) return false
+    sourceRequest.current++
+    setStreamsSearching(false)
     setPlaying(true)
     setStreamStatus(`Starting: ${startLabel}`)
     try {

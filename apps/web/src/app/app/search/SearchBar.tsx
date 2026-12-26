@@ -20,7 +20,7 @@ export function SearchBar({
         e.preventDefault()
         if (!loading) onSubmit()
       }}
-      className="flex items-center rounded-xl bg-muted/70 ring-1 ring-white/10 focus-within:ring-primary"
+      className="saizen-search flex items-center rounded-xl bg-muted/70 ring-1 ring-white/10"
     >
       <button type="submit" aria-label="Search" disabled={loading} className="grid size-11 shrink-0 place-items-center">
         {loading ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : <Search className="size-4" />}
@@ -28,7 +28,7 @@ export function SearchBar({
       <input
         ref={inputRef}
         aria-label="Title or keyword"
-        className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+        className="h-11 min-w-0 flex-1 bg-transparent text-base placeholder:text-muted-foreground"
         placeholder="Title or keyword"
         value={term}
         enterKeyHint="search"

@@ -243,7 +243,7 @@ public enum ModuleSubtitlePicker {
 
   private static func httpsURL(_ raw: String, baseURL: URL?) -> URL? {
     var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
+    guard !trimmed.isEmpty, !["none", "null", "undefined"].contains(trimmed.lowercased()) else { return nil }
     if trimmed.hasPrefix("//") {
       trimmed = "https:" + trimmed
     }

@@ -26,6 +26,7 @@ public struct StreamCandidate: Codable, Sendable, Equatable {
   /// Optional sidecar URL from `subtitle` / Sora `subtitles` / `tracks` (HTTPS).
   public var subtitle: URL?
   public var subtitleTracks: [SidecarSubtitle]
+  public var incomplete: Bool?
 
   public init(
     url: URL,

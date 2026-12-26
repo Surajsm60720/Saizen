@@ -529,6 +529,16 @@
   outline-offset: 2px;
 }
 
+/* The rounded search bar owns text focus. Buttons keep their own keyboard outline. */
+.saizen-search:has(> input:focus) {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.saizen-search > input:focus {
+  outline: none;
+}
+
 progress::-webkit-progress-bar {
   background: var(--muted);
 }

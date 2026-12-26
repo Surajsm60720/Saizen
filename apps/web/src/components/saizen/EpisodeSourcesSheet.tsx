@@ -57,9 +57,9 @@ export function EpisodeSourcesSheet({
   onSaveStream?: (candidate: StreamCandidate) => void
 }) {
   const [choice, setChoice] = useState<StreamCandidate | null>(null)
-  const current = choice && streamCandidates.includes(choice)
-    ? choice
-    : pickStreamForQuality(streamCandidates, getDownloadSettings().preferredQuality)
+  const current = streamCandidates.find((stream) =>
+    stream.moduleId === choice?.moduleId && stream.url === choice.url && stream.title === choice.title
+  ) ?? pickStreamForQuality(streamCandidates, getDownloadSettings().preferredQuality)
   const [mounted, setMounted] = useState(false)
   const [dragY, setDragY] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -240,15 +240,16 @@ export function EpisodeSourcesSheet({
               {current && (
                 <fieldset disabled={playing}>
                   <legend className="text-section">Choose a stream</legend>
-                  {streamCandidates.map((candidate, index) => (
-                    <label key={index} className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-border/50 py-2">
+                  {streamCandidates.map((candidate) => (
+                    <label key={`${candidate.moduleId}:${candidate.url}:${candidate.title}`} className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-border/50 py-2">
                       <input type="radio" name="stream" className="size-4 shrink-0 accent-primary"
                         checked={candidate === current} onChange={() => setChoice(candidate)} />
                       <span className="min-w-0 flex-1">
                         <strong className="block truncate text-[0.9375rem]">{moduleNames[candidate.moduleId] || candidate.moduleId}</strong>
                         <span className="block truncate text-[0.8125rem] text-muted-foreground">
-                          {[streamKindLabel(candidate.kind), candidate.title !== candidate.quality && candidate.title, candidate.subtitle && 'Captions'].filter(Boolean).join(' · ')}
+                          {[streamKindLabel(candidate.kind), candidate.title?.replace(/\b\d{3,4}p\b/gi, '').replace(/[ ·•|-]+$/, ''), candidate.subtitle && 'Captions'].filter(Boolean).join(' · ')}
                         </span>
+                        {candidate.incomplete && <span className="block text-xs text-muted-foreground">Some episodes are missing</span>}
                       </span>
                       <span className={cn('text-sm', candidate === current && 'text-primary')}>{candidate.quality}</span>
                     </label>

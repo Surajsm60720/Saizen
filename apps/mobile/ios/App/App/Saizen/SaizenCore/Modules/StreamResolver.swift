@@ -98,21 +98,19 @@ public final class StreamResolver: @unchecked Sendable {
     #endif
   }
 
-  // MARK: - Ranking (pure)
+  // MARK: - Ranking
 
   /// Stable ranking:
-  /// 1. kind: hls → mp4 → other
-  /// 2. boost `moduleId == lastGood`
-  /// 3. higher parsed quality
-  /// 4. preserve input order (module priority from fan-out)
+  /// Recent reliability, previous success, measured height, transport and manual order.
   public static func rankCandidates(_ candidates: [StreamCandidate], lastGood: String?) -> [StreamCandidate] {
-    candidates.enumerated().sorted { lhs, rhs in
+    let scores = reliability(candidates.map(\.moduleId))
+    return candidates.enumerated().sorted { lhs, rhs in
       let (li, a) = lhs
       let (ri, b) = rhs
 
-      let kindA = kindRank(a.kind)
-      let kindB = kindRank(b.kind)
-      if kindA != kindB { return kindA < kindB }
+      let scoreA = scores[a.moduleId, default: 0.5]
+      let scoreB = scores[b.moduleId, default: 0.5]
+      if scoreA != scoreB { return scoreA > scoreB }
 
       let goodA = lastGood.map { a.moduleId == $0 } ?? false
       let goodB = lastGood.map { b.moduleId == $0 } ?? false
@@ -122,12 +120,14 @@ public final class StreamResolver: @unchecked Sendable {
       let qB = parseQuality(b.quality)
       if qA != qB { return qA > qB }
 
+      if a.kind != b.kind { return kindRank(a.kind) < kindRank(b.kind) }
       return li < ri
     }.map(\.element)
   }
 
   public static func parseQuality(_ raw: String?) -> Int {
     guard let raw, !raw.isEmpty else { return 0 }
+    if raw.lowercased().contains("4k") { return 2160 }
     let digits = raw.filter(\.isNumber)
     if let n = Int(digits), n > 0 { return n }
     let lower = raw.lowercased()
@@ -161,29 +161,34 @@ public final class StreamResolver: @unchecked Sendable {
     anilistId: Int,
     episode: Int,
     query: String?,
-    allowNsfw: Bool = false
+    aliases: [String] = [],
+    expectedEpisodes: Int? = nil,
+    format: String? = nil,
+    allowNsfw: Bool = false,
+    onReady: (@MainActor ([StreamCandidate]) -> Void)? = nil
   ) async throws -> [StreamCandidate] {
     let modules = Self.enabledModules(allowNsfw: allowNsfw)
     guard !modules.isEmpty else { throw StreamResolverError.noEnabledModules }
 
-    let searchQuery = (query?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-      ?? title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let lookup = ShowLookup(title, query: query, aliases: aliases, expected: expectedEpisodes, format: format, id: anilistId)
 
+    let previous = ModuleStore.shared.lastGoodModule(anilistId: anilistId)
+    var pending = modules.count
     var buckets = Array(repeating: [StreamCandidate](), count: modules.count)
 
     await withTaskGroup(of: (Int, [StreamCandidate]).self) { group in
       for (index, module) in modules.enumerated() {
         group.addTask {
-          let found = await Self.resolveModule(
-            module: module,
-            query: searchQuery,
-            episode: episode
-          )
+          let found = await Self.resolveOnModule(module, lookup: lookup, episodes: [episode])[episode] ?? []
           return (index, found)
         }
       }
       for await (index, found) in group {
         buckets[index] = found
+        pending -= 1
+        if pending > 0, !found.isEmpty {
+          await onReady?(Self.rankCandidates(buckets.flatMap { $0 }, lastGood: previous))
+        }
       }
     }
 
@@ -208,23 +213,21 @@ public final class StreamResolver: @unchecked Sendable {
     anilistId: Int,
     episode: Int,
     query: String?,
+    aliases: [String] = [],
+    expectedEpisodes: Int? = nil,
+    format: String? = nil,
     allowNsfw: Bool = false
   ) async throws -> [StreamCandidate] {
     let modules = Self.enabledModules(allowNsfw: allowNsfw)
     guard !modules.isEmpty else { throw StreamResolverError.noEnabledModules }
 
-    let searchQuery = (query?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-      ?? title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let lookup = ShowLookup(title, query: query, aliases: aliases, expected: expectedEpisodes, format: format, id: anilistId)
     let lastGood = ModuleStore.shared.lastGoodModule(anilistId: anilistId)
     let ordered = Self.orderModulesForDownload(modules, lastGood: lastGood)
 
     var collected: [StreamCandidate] = []
     for module in ordered {
-      let found = await Self.resolveModuleCached(
-        module: module,
-        query: searchQuery,
-        episode: episode
-      )
+      let found = await Self.resolveOnModule(module, lookup: lookup, episodes: [episode])[episode] ?? []
       if !found.isEmpty {
         collected = found
         break
@@ -249,6 +252,9 @@ public final class StreamResolver: @unchecked Sendable {
     anilistId: Int,
     episodes: [Int],
     query: String?,
+    aliases: [String] = [],
+    expectedEpisodes: Int? = nil,
+    format: String? = nil,
     allowNsfw: Bool = false
   ) async throws -> [[String: Any]] {
     let modules = Self.enabledModules(allowNsfw: allowNsfw)
@@ -256,173 +262,37 @@ public final class StreamResolver: @unchecked Sendable {
     let wanted = episodes.filter { $0 > 0 }
     guard !wanted.isEmpty else { throw StreamResolverError.noCandidates }
 
-    let searchQuery = (query?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-      ?? title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let lookup = ShowLookup(title, query: query, aliases: aliases, expected: expectedEpisodes, format: format, id: anilistId)
     let lastGood = ModuleStore.shared.lastGoodModule(anilistId: anilistId)
     let ordered = Self.orderModulesForDownload(modules, lastGood: lastGood)
 
-    for module in ordered {
-      guard let batch = await Self.resolveBatchOnModule(
-        module: module,
-        query: searchQuery,
-        episodes: wanted,
-        lastGood: lastGood
-      ), !batch.isEmpty else { continue }
-
-      NSLog(
-        "[Saizen] StreamResolver resolveBatchForDownload anilistId=%d module=%@ eps=%d/%d lastGood=%@",
-        anilistId,
-        module.id,
-        batch.count,
-        wanted.count,
-        lastGood ?? "-"
-      )
-      return batch
+    var remaining = Set(wanted)
+    var results: [Int: [StreamCandidate]] = [:]
+    for module in ordered where !remaining.isEmpty {
+      let matches = await Self.resolveOnModule(module, lookup: lookup, episodes: remaining.sorted())
+      for (episode, candidates) in matches {
+        remaining.remove(episode)
+        results[episode] = Self.rankCandidates(candidates, lastGood: lastGood)
+      }
     }
-
-    throw StreamResolverError.noCandidates
+    guard !results.isEmpty else { throw StreamResolverError.noCandidates }
+    return results.keys.sorted().map { episode in
+      ["episode": episode, "candidates": (results[episode] ?? []).map(Self.encodeCandidateDict)]
+    }
   }
 
   private static func orderModulesForDownload(
-    _ modules: [InstalledModule],
-    lastGood: String?
+    _ modules: [InstalledModule], lastGood: String?
   ) -> [InstalledModule] {
-    guard let lastGood, !lastGood.isEmpty else { return modules }
-    var out: [InstalledModule] = []
-    if let first = modules.first(where: { $0.id == lastGood }) {
-      out.append(first)
-    }
-    for module in modules where module.id != lastGood {
-      out.append(module)
-    }
-    return out
-  }
-
-  private static func resolveBatchOnModule(
-    module: InstalledModule,
-    query: String,
-    episodes: [Int],
-    lastGood: String?
-  ) async -> [[String: Any]]? {
-    let scriptSource: String
-    do {
-      scriptSource = try await ModuleStore.shared.loadScriptSource(for: module.id)
-    } catch {
-      return nil
-    }
-
-    let baseURL = module.baseUrl.flatMap(URL.init(string:))
-    let session: ModuleResolveSession
-    do {
-      session = try ModuleResolveSession(
-        moduleId: module.id,
-        scriptSource: scriptSource,
-        baseURL: baseURL
-      )
-    } catch {
-      return nil
-    }
-
-    defer { session.teardown() }
-
-    do {
-      let cache = ShowResolveCache.shared
-      let showURL: String
-      if let cached = cache.cachedShowURL(moduleId: module.id, query: query) {
-        showURL = cached
-      } else {
-        let results = try await session.searchResults(query)
-        guard let found = firstURLString(in: results) else { return nil }
-        showURL = found
-        cache.storeShowURL(moduleId: module.id, query: query, url: found)
-      }
-
-      let episodeRows: [[String: Any]]
-      if let cached = cache.cachedEpisodes(moduleId: module.id, showURL: showURL) {
-        episodeRows = cached
-      } else {
-        episodeRows = try await session.extractEpisodes(showURL)
-        cache.storeEpisodes(moduleId: module.id, showURL: showURL, episodes: episodeRows)
-      }
-
-      var payload: [[String: Any]] = []
-      for ep in episodes {
-        guard let episodeURL = pickEpisodeURL(from: episodeRows, episode: ep) else { continue }
-        let streams = try await session.extractStreamUrl(episodeURL)
-        guard !streams.isEmpty else { continue }
-        let ranked = rankCandidates(streams, lastGood: lastGood)
-        payload.append([
-          "episode": ep,
-          "candidates": ranked.map { encodeCandidateDict($0) }
-        ])
-      }
-      return payload.isEmpty ? nil : payload
-    } catch {
-      NSLog(
-        "[Saizen] StreamResolver batch module=%@ error=%@",
-        module.id,
-        errorMessage(error)
-      )
-      return nil
+    let scores = reliability(modules.map(\.id))
+    return modules.sorted { a, b in
+      if (a.id == lastGood) != (b.id == lastGood) { return a.id == lastGood }
+      return scores[a.id, default: 0.5] > scores[b.id, default: 0.5]
     }
   }
 
-  private static func resolveModuleCached(
-    module: InstalledModule,
-    query: String,
-    episode: Int
-  ) async -> [StreamCandidate] {
-    let scriptSource: String
-    do {
-      scriptSource = try await ModuleStore.shared.loadScriptSource(for: module.id)
-    } catch {
-      return []
-    }
-
-    let baseURL = module.baseUrl.flatMap(URL.init(string:))
-    let session: ModuleResolveSession
-    do {
-      session = try ModuleResolveSession(
-        moduleId: module.id,
-        scriptSource: scriptSource,
-        baseURL: baseURL
-      )
-    } catch {
-      return []
-    }
-
-    defer { session.teardown() }
-
-    do {
-      let cache = ShowResolveCache.shared
-      let showURL: String
-      if let cached = cache.cachedShowURL(moduleId: module.id, query: query) {
-        showURL = cached
-      } else {
-        let results = try await session.searchResults(query)
-        guard let found = firstURLString(in: results) else { return [] }
-        showURL = found
-        cache.storeShowURL(moduleId: module.id, query: query, url: found)
-      }
-
-      let episodeRows: [[String: Any]]
-      if let cached = cache.cachedEpisodes(moduleId: module.id, showURL: showURL) {
-        episodeRows = cached
-      } else {
-        episodeRows = try await session.extractEpisodes(showURL)
-        cache.storeEpisodes(moduleId: module.id, showURL: showURL, episodes: episodeRows)
-      }
-
-      guard let episodeURL = pickEpisodeURL(from: episodeRows, episode: episode) else { return [] }
-      return try await session.extractStreamUrl(episodeURL)
-    } catch {
-      NSLog(
-        "[Saizen] StreamResolver module=%@ chain error=%@",
-        module.id,
-        errorMessage(error)
-      )
-      return []
-    }
+  private static func reliability(_ ids: [String]) -> [String: Double] {
+    Dictionary(uniqueKeysWithValues: Set(ids).map { ($0, ModuleHealth.shared.score($0)) })
   }
 
   private static func encodeCandidateDict(_ candidate: StreamCandidate) -> [String: Any] {
@@ -432,6 +302,7 @@ public final class StreamResolver: @unchecked Sendable {
       "kind": candidate.kind.rawValue
     ]
     if let quality = candidate.quality { d["quality"] = quality }
+    if candidate.incomplete == true { d["incomplete"] = true }
     if let title = candidate.title { d["title"] = title }
     if !candidate.headers.isEmpty { d["headers"] = candidate.headers }
     if let subtitle = candidate.subtitle { d["subtitle"] = subtitle.absoluteString }
@@ -443,6 +314,9 @@ public final class StreamResolver: @unchecked Sendable {
     anilistId: Int,
     episode: Int,
     query: String?,
+    aliases: [String] = [],
+    expectedEpisodes: Int? = nil,
+    format: String? = nil,
     presenter: UIViewController,
     spawn: SpawnContext,
     allowNsfw: Bool = false
@@ -451,144 +325,146 @@ public final class StreamResolver: @unchecked Sendable {
       title: title,
       anilistId: anilistId,
       episode: episode,
-      query: query,
+      query: query, aliases: aliases, expectedEpisodes: expectedEpisodes, format: format,
       allowNsfw: allowNsfw
     )
-    guard !candidates.isEmpty else { throw StreamResolverError.noCandidates }
+    guard let candidate = candidates.first else { throw StreamResolverError.noCandidates }
+    let displayTitle = spawn.title
+      ?? candidate.title
+      ?? title
+    let context = PlaybackContext(
+      anilistId: anilistId,
+      episode: episode,
+      idMal: spawn.idMal,
+      options: spawn.options
+    )
 
-    var failures: [String] = []
-    for candidate in candidates {
-      let ok = await Self.probePlayback(url: candidate.url, headers: candidate.headers)
-      if !ok {
-        let msg = "\(candidate.moduleId) \(candidate.kind.rawValue) \(candidate.url.host ?? "?")"
-        failures.append(msg)
-        NSLog("[Saizen] StreamResolver probe failed %@", msg)
-        continue
-      }
-
-      let displayTitle = spawn.title
-        ?? candidate.title
-        ?? title
-      let context = PlaybackContext(
-        anilistId: anilistId,
-        episode: episode,
-        idMal: spawn.idMal,
-        options: spawn.options
+    await MainActor.run {
+      let top = Self.topPresenter(from: presenter)
+      PlayerRouter.present(
+        from: top,
+        url: candidate.url,
+        hint: spawn.playerHint,
+        title: displayTitle,
+        context: context,
+        headers: candidate.headers,
+        subtitleURL: candidate.subtitle,
+        subtitleTracks: candidate.subtitleTracks,
+        streamTitle: candidate.title
       )
-
-      await MainActor.run {
-        let top = Self.topPresenter(from: presenter)
-        PlayerRouter.present(
-          from: top,
-          url: candidate.url,
-          hint: spawn.playerHint,
-          title: displayTitle,
-          context: context,
-          headers: candidate.headers,
-          subtitleURL: candidate.subtitle,
-          subtitleTracks: candidate.subtitleTracks,
-          streamTitle: candidate.title
-        )
-      }
-
-      do {
-        try ModuleStore.shared.recordSuccess(id: candidate.moduleId)
-        try ModuleStore.shared.setLastGoodModule(anilistId: anilistId, moduleId: candidate.moduleId)
-      } catch {
-        NSLog(
-          "[Saizen] StreamResolver success bookkeeping failed: %@",
-          error.localizedDescription
-        )
-      }
-
-      NSLog(
-        "[Saizen] StreamResolver playBest ok module=%@ kind=%@ url=%@",
-        candidate.moduleId,
-        candidate.kind.rawValue,
-        candidate.url.absoluteString
-      )
-      return candidate
     }
 
-    throw StreamResolverError.allPlaybackFailed(failures)
+    do {
+      try ModuleStore.shared.recordSuccess(id: candidate.moduleId)
+      try ModuleStore.shared.setLastGoodModule(anilistId: anilistId, moduleId: candidate.moduleId)
+    } catch {
+      NSLog(
+        "[Saizen] StreamResolver success bookkeeping failed: %@",
+        error.localizedDescription
+      )
+    }
+
+    NSLog(
+      "[Saizen] StreamResolver playBest ok module=%@ kind=%@ url=%@",
+      candidate.moduleId,
+      candidate.kind.rawValue,
+      candidate.url.absoluteString
+    )
+    return candidate
   }
 
   // MARK: - Per-module chain
 
-  private static func resolveModule(
-    module: InstalledModule,
-    query: String,
-    episode: Int
-  ) async -> [StreamCandidate] {
-    let scriptSource: String
+  static func resolveOnModule(
+    _ module: InstalledModule, lookup: ShowLookup, episodes: [Int]
+  ) async -> [Int: [StreamCandidate]] {
+    let id = module.id
+    let health = ModuleHealth.shared
+    let cache = ShowResolveCache.shared
     do {
-      scriptSource = try await ModuleStore.shared.loadScriptSource(for: module.id)
-    } catch {
-      NSLog(
-        "[Saizen] StreamResolver missing script module=%@ error=%@",
-        module.id,
-        errorMessage(error)
-      )
-      return []
-    }
-
-    let baseURL = module.baseUrl.flatMap(URL.init(string:))
-    let session: ModuleResolveSession
-    do {
-      session = try ModuleResolveSession(
-        moduleId: module.id,
-        scriptSource: scriptSource,
-        baseURL: baseURL
-      )
-    } catch {
-      NSLog(
-        "[Saizen] StreamResolver session init failed module=%@ error=%@",
-        module.id,
-        errorMessage(error)
-      )
-      return []
-    }
-
-    defer { session.teardown() }
-
-    do {
-      let results = try await session.searchResults(query)
-      guard let showURL = firstURLString(in: results) else {
-        NSLog("[Saizen] StreamResolver no search url module=%@", module.id)
-        // AnimePahe (jLCx0) routes every request through tmdbproxy22…/solver.
-        // When that worker returns Cloudflare 525, search JSON has no `data` and
-        // the module returns empty hrefs — install Animex/Aniwave instead.
-        if module.id == "jLCx0" || module.name.lowercased().contains("animepahe") {
-          NSLog(
-            "[Saizen] StreamResolver hint: AnimePahe bypass worker likely down — try Animex (jjqos) or Aniwave (zc8g) in Settings → Modules"
-          )
+      let source = try await ModuleStore.shared.loadScriptSource(for: id)
+      let session = try ModuleResolveSession(moduleId: id, scriptSource: source,
+                                             baseURL: module.baseUrl.flatMap(URL.init(string:)))
+      defer { session.teardown() }
+      var show = cache.cachedShowURL(moduleId: id, query: lookup.cacheKey)
+      if show == nil {
+        for title in lookup.titles.prefix(4) {
+          if Task.isCancelled { return [:] }
+          let rows = try await session.searchResults(title)
+          if let url = lookup.bestURL(rows) {
+            show = url
+            break
+          }
         }
-        return []
       }
-      let episodes = try await session.extractEpisodes(showURL)
-      guard let episodeURL = pickEpisodeURL(from: episodes, episode: episode) else {
-        NSLog("[Saizen] StreamResolver no episode url module=%@ ep=%d", module.id, episode)
-        return []
+      guard let show else {
+        health.record(id, "noMatch")
+        return [:]
       }
-      let streams = try await session.extractStreamUrl(episodeURL)
-      NSLog(
-        "[Saizen] StreamResolver module=%@ streams=%d",
-        module.id,
-        streams.count
-      )
-      return streams
+      let rows: [[String: Any]]
+      if let cached = cache.cachedEpisodes(moduleId: id, showURL: show),
+         episodes.allSatisfy({ pickEpisodeURL(from: cached, episode: $0) != nil }) {
+        rows = cached
+      } else {
+        rows = try await session.extractEpisodes(show)
+        if !rows.isEmpty {
+          cache.storeShowURL(moduleId: id, query: lookup.cacheKey, url: show)
+          cache.storeEpisodes(moduleId: id, showURL: show, episodes: rows)
+        }
+      }
+      let incomplete = lookup.incomplete(rows)
+      var results: [Int: [StreamCandidate]] = [:]
+      for ep in episodes {
+        if Task.isCancelled { break }
+        guard let url = pickEpisodeURL(from: rows, episode: ep) else {
+          health.record(id, "missing", incomplete: true)
+          continue
+        }
+        do {
+          let raw = try await session.extractStreamUrl(url)
+          var verified = await verify(raw)
+          guard !verified.isEmpty else {
+            health.record(id, raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
+            continue
+          }
+          for index in verified.indices { verified[index].incomplete = incomplete }
+          results[ep] = verified
+          health.record(id, "ready", incomplete: incomplete,
+                        height: verified.map { parseQuality($0.quality) }.max() ?? 0)
+        } catch {
+          health.record(id, "error", incomplete: incomplete)
+        }
+      }
+      return results
     } catch {
-      NSLog(
-        "[Saizen] StreamResolver module=%@ chain error=%@",
-        module.id,
-        errorMessage(error)
-      )
-      return []
+      health.record(id, "error")
+      return [:]
     }
   }
 
-  private static func firstURLString(in items: [[String: Any]]) -> String? {
-    items.compactMap { $0["url"] as? String }.first(where: { !$0.isEmpty })
+  private static func verify(_ streams: [StreamCandidate]) async -> [StreamCandidate] {
+    var verified: [StreamCandidate] = []
+    // Bound concurrent players per source and preserve the module's order.
+    for start in stride(from: 0, to: streams.count, by: 2) {
+      if Task.isCancelled { break }
+      await withTaskGroup(of: (Int, StreamCandidate?).self) { group in
+        for index in start..<min(start + 2, streams.count) {
+          group.addTask {
+            var candidate = streams[index]
+            guard candidate.url.scheme?.lowercased() == "https",
+                  let height = await probePlayback(url: candidate.url, headers: candidate.headers,
+                                                   timeout: candidate.kind == .mp4 ? 18 : 10)
+            else { return (index, nil) }
+            candidate.quality = height > 0 ? "\(height)p" : nil
+            return (index, candidate)
+          }
+        }
+        var checks: [(Int, StreamCandidate?)] = []
+        for await result in group { checks.append(result) }
+        verified += checks.sorted { $0.0 < $1.0 }.compactMap { $0.1 }
+      }
+    }
+    return verified
   }
 
   private static func pickEpisodeURL(from episodes: [[String: Any]], episode: Int) -> String? {
@@ -604,7 +480,7 @@ public final class StreamResolver: @unchecked Sendable {
     // Never fall back to episodes[0] for a different requested episode — that
     // silently plays E01 when extractEpisodes returned a partial list.
     let anyNumbered = episodes.contains {
-      intValue($0["number"]) != nil || intValue($0["episode"]) != nil || intValue($0["ep"]) != nil
+      $0["number"] != nil || $0["episode"] != nil || $0["ep"] != nil
     }
     if !anyNumbered, episode >= 1, episode <= episodes.count {
       if let url = (episodes[episode - 1]["url"] as? String) ?? (episodes[episode - 1]["href"] as? String),
@@ -617,11 +493,10 @@ public final class StreamResolver: @unchecked Sendable {
 
   private static func intValue(_ raw: Any?) -> Int? {
     if let i = raw as? Int { return i }
-    if let n = raw as? NSNumber { return n.intValue }
-    if let d = raw as? Double { return Int(d) }
-    if let s = raw as? String {
-      let digits = s.filter(\.isNumber)
-      if let n = Int(digits), !digits.isEmpty { return n }
+    if let value = raw as? String {
+      let digits = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: #"(?i)^ep(?:isode)?[ .-]*"#, with: "", options: .regularExpression)
+      if let number = Double(digits) { return Int(exactly: number) }
     }
     return nil
   }
@@ -629,7 +504,7 @@ public final class StreamResolver: @unchecked Sendable {
   // MARK: - Playback probe
 
   /// Wait for AVPlayerItem readyToPlay / failed (immediate-ish). Timeout → treat as failure.
-  private static func probePlayback(url: URL, headers: [String: String], timeout: TimeInterval = 15) async -> Bool {
+  private static func probePlayback(url: URL, headers: [String: String], timeout: TimeInterval = 10) async -> Int? {
     await withCheckedContinuation { continuation in
       let resume = ResumeOnceBox()
       DispatchQueue.main.async {
@@ -639,27 +514,36 @@ public final class StreamResolver: @unchecked Sendable {
         let player = AVPlayer(playerItem: item)
 
         var observer: NSKeyValueObservation?
-        let finish: (Bool) -> Void = { ok in
+        let finish: (Int?) -> Void = { height in
           resume.resume {
             observer?.invalidate()
             player.replaceCurrentItem(with: nil)
-            continuation.resume(returning: ok)
+            continuation.resume(returning: height)
           }
         }
 
         let timeoutWork = DispatchWorkItem {
-          finish(false)
+          finish(nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
 
         observer = item.observe(\.status, options: [.initial, .new]) { item, _ in
           switch item.status {
           case .readyToPlay:
-            timeoutWork.cancel()
-            finish(true)
+            Task { @MainActor in
+              // HLS can expose variants before its video tracks materialize.
+              let variants = (try? await asset.load(.variants)) ?? []
+              var height = variants.compactMap { $0.videoAttributes?.presentationSize.height }.max() ?? 0
+              if height == 0 { height = item.presentationSize.height }
+              if height == 0, let track = try? await asset.loadTracks(withMediaType: .video).first {
+                height = (try? await track.load(.naturalSize))?.height ?? 0
+              }
+              timeoutWork.cancel()
+              finish(height.isFinite && height > 0 && height < 65536 ? Int(height) : nil)
+            }
           case .failed:
             timeoutWork.cancel()
-            finish(false)
+            finish(nil)
           case .unknown:
             break
           @unknown default:

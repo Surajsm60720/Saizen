@@ -648,6 +648,12 @@ public final class ModuleResolveSession: @unchecked Sendable {
         }
 
         let didResume = ResumeOnce()
+        // A stalled promise must not keep every other source waiting.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 12) {
+          didResume.resume {
+            continuation.resume(throwing: ModuleRuntimeError.scriptError("Source timed out"))
+          }
+        }
         let resolveBlock: @convention(block) (JSValue?) -> Void = { value in
           didResume.resume {
             continuation.resume(returning: self.boxedModuleValue(value))
