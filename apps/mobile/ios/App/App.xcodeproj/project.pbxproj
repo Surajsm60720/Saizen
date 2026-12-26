@@ -37,6 +37,7 @@
 		E7A1B2C3D4E5F60718293A4B /* Resources/sample-test.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F708192A3B4C /* Resources/sample-test.mp4 */; };
 		A1LT0001ENGINESWIFT01 /* SaizenCore/Torrent/LibtorrentEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1LT0002ENGINESWIFT02 /* SaizenCore/Torrent/LibtorrentEngine.swift */; };
 		A1DL0001COORD01 /* SaizenCore/Downloads/DownloadCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DL0002COORD02 /* SaizenCore/Downloads/DownloadCoordinator.swift */; };
+		A1DL0003VALID01 /* SaizenCore/Downloads/DownloadValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */; };
 		A1MD0001MODTYPES01 /* SaizenCore/Modules/ModuleTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */; };
 		A1MD0081RELIABLE01 /* SaizenCore/Modules/ModuleReliability.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */; };
 		A1MD0003FETCHSESS01 /* SaizenCore/Modules/ModuleFetchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */; };
@@ -87,6 +88,7 @@
 		F1A2B3C4D5E6F708192A3B4C /* Resources/sample-test.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Resources/sample-test.mp4"; sourceTree = "<group>"; };
 		A1LT0002ENGINESWIFT02 /* SaizenCore/Torrent/LibtorrentEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Torrent/LibtorrentEngine.swift; sourceTree = "<group>"; };
 		A1DL0002COORD02 /* SaizenCore/Downloads/DownloadCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Downloads/DownloadCoordinator.swift; sourceTree = "<group>"; };
+		A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Downloads/DownloadValidation.swift; sourceTree = "<group>"; };
 		A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleTypes.swift; sourceTree = "<group>"; };
 		A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleReliability.swift; sourceTree = "<group>"; };
 		A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleFetchSession.swift; sourceTree = "<group>"; };
@@ -191,6 +193,7 @@
 				A1LT0004BRIDGECPP0002 /* SaizenCore/Torrent/LibtorrentBridge.cpp */,
 				A1LT0005BRIDGEH000003 /* SaizenCore/Torrent/LibtorrentBridge.h */,
 				A1DL0002COORD02 /* SaizenCore/Downloads/DownloadCoordinator.swift */,
+				A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */,
 				A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */,
 				A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */,
 				A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */,
@@ -352,6 +355,7 @@
 				A1LT0001ENGINESWIFT01 /* SaizenCore/Torrent/LibtorrentEngine.swift in Sources */,
 				A1LT0003BRIDGECPP0001 /* SaizenCore/Torrent/LibtorrentBridge.cpp in Sources */,
 				A1DL0001COORD01 /* SaizenCore/Downloads/DownloadCoordinator.swift in Sources */,
+				A1DL0003VALID01 /* SaizenCore/Downloads/DownloadValidation.swift in Sources */,
 				A1MD0001MODTYPES01 /* SaizenCore/Modules/ModuleTypes.swift in Sources */,
 				A1MD0081RELIABLE01 /* SaizenCore/Modules/ModuleReliability.swift in Sources */,
 				A1MD0003FETCHSESS01 /* SaizenCore/Modules/ModuleFetchSession.swift in Sources */,
@@ -498,7 +502,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = DFNJK22KYY;
 				INFOPLIST_FILE = App/Info.plist;
 				SWIFT_OBJC_BRIDGING_HEADER = App/Saizen-Bridging-Header.h;
@@ -534,7 +538,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = DFNJK22KYY;
 				INFOPLIST_FILE = App/Info.plist;
 				SWIFT_OBJC_BRIDGING_HEADER = App/Saizen-Bridging-Header.h;

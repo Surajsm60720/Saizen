@@ -47,6 +47,8 @@ public struct SaizenDownloadRecord: Codable {
   public var hash: String
   public var name: String
   public var relativePath: String?
+  /// Relative to the app container. AVFoundation owns this package, even with a custom download folder.
+  public var managedAssetPath: String?
   public var date: TimeInterval
   public var files: Int
   /// Queued while Incognito Mode was on. Same download folder; filtered in UI when Incognito is off.
@@ -82,7 +84,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   private var wifiAvailable = true
   private var bgSession: URLSession!
   private var assetSession: AVAssetDownloadURLSession!
-  private var bgCompletion: (() -> Void)?
+  private var bgCompletions: [String: () -> Void] = [:]
   private var audioPlayer: AVAudioPlayer?
   private var libraryServer: HTTPRangeServer?
   private var libraryStore: PieceStore?
@@ -127,8 +129,20 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     pumpQueue()
   }
 
-  public func handleBackgroundSession(identifier _: String, completionHandler: @escaping () -> Void) {
-    bgCompletion = completionHandler
+  public func handleBackgroundSession(identifier: String, completionHandler: @escaping () -> Void) {
+    lock.lock()
+    bgCompletions[identifier] = completionHandler
+    lock.unlock()
+  }
+
+  public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    guard let identifier = session.configuration.identifier else { return }
+    DispatchQueue.main.async {
+      self.lock.lock()
+      let completion = self.bgCompletions.removeValue(forKey: identifier)
+      self.lock.unlock()
+      completion?()
+    }
   }
 
   // MARK: - Settings / folder
@@ -355,6 +369,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     cancelFlags.insert(id)
     pausedFlags.remove(id)
     runningIds.remove(id)
+    let cancelled = manifest.jobs.first { $0.id == id && $0.status != "completed" }
     manifest.jobs.removeAll { $0.id == id && $0.status != "completed" }
     let engine = engines[id]
     engines[id] = nil
@@ -371,6 +386,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     lock.unlock()
     httpTask?.cancel()
     hlsTask?.cancel()
+    if let cancelled, cancelled.managedAssetPath != nil, let url = resolvedFileURL(for: cancelled) {
+      try? FileManager.default.removeItem(at: url)
+    }
     engine?.shutdownSession()
     clearSpeedSample(id: id)
     removeWorkDir(id: id)
@@ -393,7 +411,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     for job in targets {
       if let url = resolvedFileURL(for: job) {
         try? FileManager.default.removeItem(at: url)
-        removeEmptyParents(of: url)
+        if job.managedAssetPath == nil { removeEmptyParents(of: url) }
       }
       removeWorkDir(id: job.id)
     }
@@ -409,7 +427,11 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       + SaizenStorage.directorySize(SaizenStorage.cacheDir)
       + SaizenStorage.directorySize(SaizenStorage.downloadsWorkDir)
     let libraryRoot = activeRoot()
-    let library = SaizenStorage.directorySize(libraryRoot)
+    lock.lock()
+    let managedBytes = manifest.jobs.filter { $0.status == "completed" && $0.managedAssetPath != nil }
+      .reduce(Int64(0)) { $0 + $1.size }
+    lock.unlock()
+    let library = SaizenStorage.directorySize(libraryRoot) + managedBytes
     var free: Int64 = 0
     if let values = try? libraryRoot.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
        let bytes = values.volumeAvailableCapacityForImportantUsage
@@ -640,58 +662,64 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       finishCancelled(id: id)
       return
     }
-    let suggested =
-      downloadTask.response?.suggestedFilename
-      ?? downloadTask.originalRequest?.url?.lastPathComponent
-      ?? "episode.bin"
-    let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value ?? 0
     do {
-      try finalizeFile(jobId: id, from: location, originalName: suggested, size: size, hash: id)
+      switch try DownloadValidation.inspect(location, response: downloadTask.response) {
+      case .hls:
+        // Extensionless or redirected playlists must never become Library files.
+        promoteToHLS(id: id)
+      case .mp4:
+        let size = try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        let suggested = downloadTask.response?.suggestedFilename ?? "episode.mp4"
+        let name = (suggested as NSString).deletingPathExtension + ".mp4"
+        try finalizeFile(jobId: id, from: location, originalName: name, size: Int64(size), hash: id)
+      }
     } catch {
       fail(id: id, message: error.localizedDescription)
     }
   }
 
+  private func promoteToHLS(id: String) {
+    lock.lock()
+    guard let index = manifest.jobs.firstIndex(where: { $0.id == id }), !cancelFlags.contains(id) else {
+      lock.unlock()
+      return
+    }
+    manifest.jobs[index].kind = "hls"
+    manifest.jobs[index].progress = 0
+    manifest.jobs[index].downloaded = 0
+    manifest.jobs[index].size = 0
+    manifest.jobs[index].speed = 0
+    let job = manifest.jobs[index]
+    if job.status == "paused" { runningIds.remove(id) }
+    lock.unlock()
+    persist()
+    emit()
+    if job.status == "downloading" { startHls(job) }
+  }
+
   public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    if let error, (error as NSError).code != NSURLErrorCancelled {
-      lock.lock()
-      let id =
-        httpTasks[task.taskIdentifier]
-        ?? hlsTasks[task.taskIdentifier]
-        ?? task.taskDescription
-      if task is URLSessionDownloadTask {
-        httpTasks[task.taskIdentifier] = nil
-        if let id { httpTaskByJobId[id] = nil }
-      }
-      if task is AVAssetDownloadTask {
-        hlsTasks[task.taskIdentifier] = nil
-        if let id { hlsTaskByJobId[id] = nil }
-      }
-      lock.unlock()
-      if let id { fail(id: id, message: error.localizedDescription) }
-    } else {
-      // Cancelled (pause→cancel or explicit cancel): clear maps; don't fail the job.
-      lock.lock()
-      let id =
-        httpTasks[task.taskIdentifier]
-        ?? hlsTasks[task.taskIdentifier]
-        ?? task.taskDescription
-      if task is URLSessionDownloadTask {
-        httpTasks[task.taskIdentifier] = nil
-        if let id { httpTaskByJobId[id] = nil }
-      }
-      if task is AVAssetDownloadTask {
-        hlsTasks[task.taskIdentifier] = nil
-        if let id { hlsTaskByJobId[id] = nil }
-      }
-      let cancelled = id.map { cancelFlags.contains($0) } ?? false
-      lock.unlock()
-      if cancelled, let id {
+    // Task identifiers are unique only within a session. A completed HTTP request
+    // can even have the same number as the HLS task it just started.
+    let isHLS = task is AVAssetDownloadTask
+    let key = task.taskIdentifier
+    lock.lock()
+    let id = (isHLS ? hlsTasks.removeValue(forKey: key) : httpTasks.removeValue(forKey: key))
+      ?? task.taskDescription
+    if let id {
+      if isHLS, hlsTaskByJobId[id] === task { hlsTaskByJobId[id] = nil }
+      if !isHLS, httpTaskByJobId[id] === task { httpTaskByJobId[id] = nil }
+    }
+    let cancelled = id.map { cancelFlags.contains($0) } ?? false
+    lock.unlock()
+    if let id {
+      if cancelled {
         finishCancelled(id: id)
+      } else if let error {
+        if (error as NSError).code != NSURLErrorCancelled { fail(id: id, message: error.localizedDescription) }
+      } else if isHLS {
+        finishHLS(id: id)
       }
     }
-    bgCompletion?()
-    bgCompletion = nil
   }
 
   // MARK: - AVAssetDownloadDelegate (HLS)
@@ -723,28 +751,42 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     )
   }
 
-  public func urlSession(
-    _ session: URLSession,
-    assetDownloadTask: AVAssetDownloadTask,
-    didFinishDownloadingTo location: URL
-  ) {
+  @available(iOS 18.0, *)
+  public func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, willDownloadTo location: URL) {
+    rememberPackage(assetDownloadTask, location)
+  }
+
+  public func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didFinishDownloadingTo location: URL) {
+    rememberPackage(assetDownloadTask, location)
+  }
+
+  private func rememberPackage(_ task: AVAssetDownloadTask, _ location: URL) {
+    let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
+    guard let path = Self.relativePath(of: location.resolvingSymlinksInPath(), under: home) else { return }
     lock.lock()
-    let id = hlsTasks[assetDownloadTask.taskIdentifier] ?? assetDownloadTask.taskDescription
-    hlsTasks[assetDownloadTask.taskIdentifier] = nil
-    if let id { hlsTaskByJobId[id] = nil }
+    if let id = hlsTasks[task.taskIdentifier] ?? task.taskDescription,
+       let index = manifest.jobs.firstIndex(where: { $0.id == id }) {
+      manifest.jobs[index].managedAssetPath = path
+    }
     lock.unlock()
-    guard let id else { return }
-    var name = location.lastPathComponent
-    if name.isEmpty { name = "episode.movpkg" }
-    if !name.lowercased().hasSuffix(".movpkg"), location.hasDirectoryPath {
-      name = (name as NSString).appendingPathExtension("movpkg") ?? "episode.movpkg"
+    persist()
+  }
+
+  private func finishHLS(id: String) {
+    lock.lock()
+    let job = manifest.jobs.first { $0.id == id }
+    lock.unlock()
+    guard let job, job.managedAssetPath != nil, let url = resolvedFileURL(for: job),
+          AVURLAsset(url: url).assetCache?.isPlayableOffline == true else {
+      fail(id: id, message: DownloadValidation.Failure.offline.localizedDescription)
+      return
     }
-    let size = SaizenStorage.directorySize(location)
-    do {
-      try finalizeFile(jobId: id, from: location, originalName: name, size: size, hash: id)
-    } catch {
-      fail(id: id, message: error.localizedDescription)
+    let bytes = SaizenStorage.directorySize(url)
+    guard bytes > 0 else {
+      fail(id: id, message: DownloadValidation.Failure.incomplete.localizedDescription)
+      return
     }
+    markCompleted(job, name: url.lastPathComponent, relativePath: nil, size: bytes, hash: id)
   }
 
   private func finalizeFile(jobId: String, from src: URL, originalName: String, size: Int64, hash: String) throws {
@@ -788,7 +830,6 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     let engine = engines[jobId]
     engines[jobId] = nil
     hlsTaskByJobId[jobId] = nil
-    runningIds.remove(jobId)
     lock.unlock()
     engine?.shutdownSession()
 
@@ -802,7 +843,13 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     }
     removeWorkDir(id: jobId)
 
+    markCompleted(job, name: dest.lastPathComponent, relativePath: rel, size: size, hash: hash)
+  }
+
+  private func markCompleted(_ job: SaizenDownloadRecord, name: String, relativePath: String?, size: Int64, hash: String) {
+    let jobId = job.id
     lock.lock()
+    runningIds.remove(jobId)
     if let idx = manifest.jobs.firstIndex(where: { $0.id == jobId }) {
       manifest.jobs[idx].status = "completed"
       manifest.jobs[idx].progress = 1
@@ -810,9 +857,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       manifest.jobs[idx].downloaded = size
       manifest.jobs[idx].speed = 0
       manifest.jobs[idx].hash = hash
-      manifest.jobs[idx].name = destName
-      manifest.jobs[idx].relativePath = rel
+      manifest.jobs[idx].name = name
+      manifest.jobs[idx].relativePath = relativePath
       manifest.jobs[idx].date = Date().timeIntervalSince1970
+    } else {
+      lock.unlock()
+      return
     }
     lock.unlock()
     clearSpeedSample(id: jobId)
@@ -867,7 +917,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
 
   private func fail(id: String, message: String) {
     lock.lock()
+    var failedPackage: SaizenDownloadRecord?
     if let idx = manifest.jobs.firstIndex(where: { $0.id == id }) {
+      if manifest.jobs[idx].managedAssetPath != nil {
+        failedPackage = manifest.jobs[idx]
+        manifest.jobs[idx].managedAssetPath = nil
+      }
       manifest.jobs[idx].status = "failed"
       manifest.jobs[idx].error = message
       manifest.jobs[idx].speed = 0
@@ -884,6 +939,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     lock.unlock()
     httpTask?.cancel()
     hlsTask?.cancel()
+    if let failedPackage, let url = resolvedFileURL(for: failedPackage) {
+      try? FileManager.default.removeItem(at: url)
+    }
     engine?.shutdownSession()
     clearSpeedSample(id: id)
     removeWorkDir(id: id)
@@ -938,9 +996,6 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
         .compactMap { $0.relativePath?.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
     )
-    let activeHls = manifest.jobs.contains {
-      $0.kind == "hls" && ($0.status == "downloading" || $0.status == "queued" || $0.status == "paused")
-    }
     lock.unlock()
 
     let root = activeRoot()
@@ -954,6 +1009,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     for case let url as URL in enumerator {
       let ext = url.pathExtension.lowercased()
       guard ext == "movpkg" || ext == "mp4" || ext == "mkv" else { continue }
+      if ext == "movpkg" { enumerator.skipDescendants() }
       let rel = Self.relativePath(of: url, under: root)
       if let rel, referenced.contains(rel) { continue }
       try? FileManager.default.removeItem(at: url)
@@ -964,31 +1020,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       NSLog("[Saizen][dl] purged %d orphan library file(s)", removed)
     }
 
-    if !activeHls {
-      purgeManagedAssetOrphans()
-    }
-  }
-
-  /// AVFoundation HLS offline packs when cancelled before finalize — iOS may still count them toward app size.
-  private func purgeManagedAssetOrphans() {
-    guard let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else {
-      return
-    }
-    let managed = library.appendingPathComponent("com.apple.UserManagedAssets", isDirectory: true)
-    guard FileManager.default.fileExists(atPath: managed.path),
-          let items = try? FileManager.default.contentsOfDirectory(
-            at: managed,
-            includingPropertiesForKeys: nil
-          )
-    else { return }
-    var removed = 0
-    for item in items {
-      try? FileManager.default.removeItem(at: item)
-      removed += 1
-    }
-    if removed > 0 {
-      NSLog("[Saizen][dl] purged %d managed HLS asset(s)", removed)
-    }
+    // Never sweep Apple's managed asset directory. Delete only a specific job's package.
   }
 
   private func sweepOrphanWorkDirs() {
@@ -1137,6 +1169,13 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   }
 
   private func resolvedFileURL(for job: SaizenDownloadRecord) -> URL? {
+    if let path = job.managedAssetPath {
+      let root = URL(fileURLWithPath: NSHomeDirectory())
+      let url = root.appendingPathComponent(path).standardizedFileURL
+      guard job.kind == "hls", url.pathExtension.lowercased() == "movpkg",
+            Self.isContained(url, in: root) else { return nil }
+      return url
+    }
     guard let rel = job.relativePath?.trimmingCharacters(in: .whitespacesAndNewlines), !rel.isEmpty else {
       return nil
     }
@@ -1306,6 +1345,8 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   }
 
   private static func resolveKind(source: String, explicit: String?) -> String {
+    if let url = URL(string: source), ["http", "https"].contains(url.scheme?.lowercased()),
+       url.pathExtension.lowercased() == "m3u8" { return "hls" }
     if let explicit {
       let k = explicit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       if k == "torrent" || k == "http" || k == "hls" { return k }

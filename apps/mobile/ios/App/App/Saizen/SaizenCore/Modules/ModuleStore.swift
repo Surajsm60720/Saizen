@@ -98,8 +98,12 @@ public final class ModuleStore: @unchecked Sendable {
   // MARK: - Paths
 
   public static var supportRoot: URL {
+    #if SAIZEN_BENCHMARK
+    return URL(fileURLWithPath: ProcessInfo.processInfo.environment["SAIZEN_TEST_ROOT"]!, isDirectory: true)
+    #else
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
     return base.appendingPathComponent("Saizen", isDirectory: true)
+    #endif
   }
 
   public static var modulesDir: URL {

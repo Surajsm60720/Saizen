@@ -1,0 +1,132 @@
+[
+  {
+    "id": 9996,
+    "title": {
+      "english": null,
+      "romaji": "Hyouge Mono",
+      "native": "へうげもの"
+    },
+    "synonyms": [
+      "Hyougemono"
+    ],
+    "episodes": 39,
+    "format": "TV"
+  },
+  {
+    "id": 1524,
+    "title": {
+      "english": "Windy Tales",
+      "romaji": "Fuujin Monogatari",
+      "native": "風人物語"
+    },
+    "synonyms": [],
+    "episodes": 13,
+    "format": "TV"
+  },
+  {
+    "id": 4639,
+    "title": {
+      "english": null,
+      "romaji": "Gosenzo-sama Banbanzai!",
+      "native": "御先祖様万々歳!"
+    },
+    "synonyms": [],
+    "episodes": 6,
+    "format": "OVA"
+  },
+  {
+    "id": 1062,
+    "title": {
+      "english": null,
+      "romaji": "Nekojiru Gekijou Jirujiru ORIGINAL",
+      "native": "ねこぢる劇場 ぢるぢるORIGINAL"
+    },
+    "synonyms": [
+      "Cat Soup Theater"
+    ],
+    "episodes": 27,
+    "format": "TV_SHORT"
+  },
+  {
+    "id": 1145,
+    "title": {
+      "english": "Kaze no Yojimbo",
+      "romaji": "Kaze no Youjinbou",
+      "native": "旋風の用心棒"
+    },
+    "synonyms": [
+      "Bodyguard of the Wind"
+    ],
+    "episodes": 25,
+    "format": "TV"
+  },
+  {
+    "id": 798,
+    "title": {
+      "romaji": "Yomigaeru Sora: Rescue Wings",
+      "native": null,
+      "english": null
+    },
+    "format": "TV",
+    "episodes": 12,
+    "synonyms": [
+      "Rescue Wings"
+    ]
+  },
+  {
+    "id": 2562,
+    "title": {
+      "english": null,
+      "romaji": "Shion no Ou: The Flowers of Hard Blood",
+      "native": "しおんの王 - The Flowers of Hard Blood"
+    },
+    "synonyms": [
+      "Shion no Oh",
+      "The Flowers of Hard Blood"
+    ],
+    "episodes": 22,
+    "format": "TV"
+  },
+  {
+    "id": 4879,
+    "title": {
+      "english": null,
+      "romaji": "Mouryou no Hako",
+      "native": "魍魎の匣"
+    },
+    "synonyms": [
+      "Moryo no Hako",
+      "Box of Goblins"
+    ],
+    "episodes": 13,
+    "format": "TV"
+  },
+  {
+    "id": 3424,
+    "title": {
+      "english": "The Orphans of Simitra",
+      "romaji": "Porphy no Nagai Tabi",
+      "native": "ポルフィの長い旅"
+    },
+    "synonyms": [
+      "Porufi no Nagai Tabi",
+      "The Long Journey of Porphy",
+      "Porfy no Nagai Tabi"
+    ],
+    "episodes": 52,
+    "format": "TV"
+  },
+  {
+    "id": 483,
+    "title": {
+      "english": "Kurau Phantom Memory",
+      "romaji": "Kurau Phantom Memory",
+      "native": "クラウ ファントムメモリー"
+    },
+    "synonyms": [
+      "Phantom Memory Kurau"
+    ],
+    "episodes": 24,
+    "format": "TV"
+  }
+]

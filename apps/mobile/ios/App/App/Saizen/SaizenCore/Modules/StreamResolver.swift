@@ -1,6 +1,8 @@
 import AVFoundation
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 public enum StreamResolverError: Error, LocalizedError {
   case noEnabledModules
@@ -19,6 +21,7 @@ public enum StreamResolverError: Error, LocalizedError {
   }
 }
 
+#if canImport(UIKit)
 /// Playback spawn options for `playBest` / `resolveAndPlay` (mirrors Cap `SpawnPlayerOptions` minus URL).
 public struct SpawnContext: Sendable {
   public var title: String?
@@ -39,6 +42,7 @@ public struct SpawnContext: Sendable {
   }
 }
 
+#endif
 /// Caches per-module show search + episode lists for batch offline queue (avoids 9× search per ep).
 private final class ShowResolveCache: @unchecked Sendable {
   static let shared = ShowResolveCache()
@@ -309,6 +313,7 @@ public final class StreamResolver: @unchecked Sendable {
     return d
   }
 
+#if canImport(UIKit)
   public func playBest(
     title: String,
     anilistId: Int,
@@ -373,6 +378,7 @@ public final class StreamResolver: @unchecked Sendable {
     return candidate
   }
 
+#endif
   // MARK: - Per-module chain
 
   static func resolveOnModule(
@@ -452,10 +458,11 @@ public final class StreamResolver: @unchecked Sendable {
           group.addTask {
             var candidate = streams[index]
             guard candidate.url.scheme?.lowercased() == "https",
-                  let height = await probePlayback(url: candidate.url, headers: candidate.headers,
+                  let probe = await probePlayback(url: candidate.url, headers: candidate.headers,
                                                    timeout: candidate.kind == .mp4 ? 18 : 10)
             else { return (index, nil) }
-            candidate.quality = height > 0 ? "\(height)p" : nil
+            candidate.quality = "\(probe.height)p"
+            if probe.hls { candidate.kind = .hls }
             return (index, candidate)
           }
         }
@@ -504,7 +511,7 @@ public final class StreamResolver: @unchecked Sendable {
   // MARK: - Playback probe
 
   /// Wait for AVPlayerItem readyToPlay / failed (immediate-ish). Timeout → treat as failure.
-  private static func probePlayback(url: URL, headers: [String: String], timeout: TimeInterval = 10) async -> Int? {
+  private static func probePlayback(url: URL, headers: [String: String], timeout: TimeInterval = 10) async -> (height: Int, hls: Bool)? {
     await withCheckedContinuation { continuation in
       let resume = ResumeOnceBox()
       DispatchQueue.main.async {
@@ -514,11 +521,11 @@ public final class StreamResolver: @unchecked Sendable {
         let player = AVPlayer(playerItem: item)
 
         var observer: NSKeyValueObservation?
-        let finish: (Int?) -> Void = { height in
+        let finish: (((Int, Bool)?) -> Void) = { result in
           resume.resume {
             observer?.invalidate()
             player.replaceCurrentItem(with: nil)
-            continuation.resume(returning: height)
+            continuation.resume(returning: result)
           }
         }
 
@@ -539,7 +546,7 @@ public final class StreamResolver: @unchecked Sendable {
                 height = (try? await track.load(.naturalSize))?.height ?? 0
               }
               timeoutWork.cancel()
-              finish(height.isFinite && height > 0 && height < 65536 ? Int(height) : nil)
+              finish(height.isFinite && height > 0 && height < 65536 ? (Int(height), !variants.isEmpty) : nil)
             }
           case .failed:
             timeoutWork.cancel()
@@ -554,6 +561,7 @@ public final class StreamResolver: @unchecked Sendable {
     }
   }
 
+#if canImport(UIKit)
   @MainActor
   private static func topPresenter(from root: UIViewController) -> UIViewController {
     var presenter = root
@@ -563,6 +571,7 @@ public final class StreamResolver: @unchecked Sendable {
     return presenter
   }
 
+#endif
   private static func errorMessage(_ error: Error) -> String {
     if let localized = error as? LocalizedError, let description = localized.errorDescription {
       return description
