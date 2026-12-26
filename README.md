@@ -1,8 +1,13 @@
-# Saizen · v1.4.7
+# Saizen · v1.5.0
 
 Personal iOS anime client: **Next.js + Capacitor 7 + Swift**. Live Watch resolves installable CDN stream modules to **HLS/MP4** and plays them in a custom native **AVPlayer**. Libtorrent remains available for optional offline work — it is no longer the primary Watch path.
 
 Hayase is UX reference only — this repo does **not** fork Hayase.
+
+## What’s new in 1.5.0
+
+- Redesigned Home, discovery, title pages and settings with clearer episode progress and quicker access to sources.
+- Updated player controls and an active-first download queue with duplicate checks.
 
 ## What’s new in 1.4.7
 
@@ -134,7 +139,7 @@ Saizen’s playback middleware moved from “search torrents → stream” to �
 - **Adult Mode** — Settings master switch; isolated Adult tab (home / search / title / modules); ghost NSFW when off; Incognito auto-on once when enabling, off when leaving Adult Mode
 - **Incognito** — Settings toggle: pause list sync and Home continue; session resume clears when leaving Incognito (downloads stay on disk)
 - **UI** — Icon-only frosted tab bar with drag-to-scrub selection (Home / Search / Schedule / More); Puritan + Quando type; Settings → Appearance (accent + liquid-glass transparency / Frosted); immersive Saizen chrome on Home only; swipe-down to dismiss sources
-- **Security** — No `NEXT_PUBLIC_*` secrets; AniList Client Secret only in a gitignored local Swift file; Keychain key allowlist; OAuth host allowlist; Cap bridge logging off; authenticated loopback streams; HTTPS-only module/extension loads; CSP meta; secret-scanned IPA packaging
+- **Security** — No `NEXT_PUBLIC_*` secrets; AniList sign-in with a public client ID; Keychain key allowlist; OAuth host allowlist; Cap bridge logging off; authenticated loopback streams; HTTPS-only module/extension loads; CSP meta; secret-scanned IPA packaging
 
 Full security matrix: [docs/SECURITY_TEST_PLAN.md](./docs/SECURITY_TEST_PLAN.md).
 
@@ -168,7 +173,7 @@ See [STRUCTURE.md](./STRUCTURE.md) for the full tree.
 - Physical device recommended
 - Optional: Boost + Xcode CLT to rebuild libtorrent (`scripts/build-libtorrent-ios.sh`)
 - OAuth (once, as the app developer): set **public** Client IDs in `apps/web/.env.local` — see `.env.example`. Users only **Sign in**; they never create API apps. MAL app type must be **iOS** or **other** (PKCE only). **Never** put a client secret in `NEXT_PUBLIC_*`.
-- AniList Authorization Code needs the Client Secret once on your machine: `bash scripts/set-anilist-secret.sh` (writes gitignored `AnilistSecret.local.swift`), then `pnpm sync:ios`. Redirect URL: `saizen://anilist/callback`.
+- AniList uses the implicit grant with `NEXT_PUBLIC_ANILIST_CLIENT_ID`. Register `saizen://anilist/callback` as the redirect URL. No client secret is needed.
 
 ## Quick start — web UI
 
@@ -186,7 +191,6 @@ Open the local Next.js URL → pick anime → sources → **Test Sample** (bundl
 ```bash
 pnpm install
 # copy apps/web/.env.example → apps/web/.env.local and fill Client IDs (public IDs only)
-# AniList only: bash scripts/set-anilist-secret.sh   # gitignored local secret — not NEXT_PUBLIC
 pnpm sync:ios          # builds web, cap sync, registers plugins, copies Swift
 cd apps/mobile/ios/App
 pod install            # Capacitor + MobileVLCKit
@@ -251,13 +255,12 @@ pnpm package:ipa              # secret preflight → packs dist/Saizen-v1.4.0.ip
 |-----------------------------|-----|
 | `NEXT_PUBLIC_ANILIST_CLIENT_ID` / `NEXT_PUBLIC_MAL_CLIENT_ID` (public OAuth Client IDs) | Yes — required for Sign in |
 | Any `NEXT_PUBLIC_*SECRET`, or MAL `client_secret` | **No — do not ship** |
-| AniList Client Secret baked from `AnilistSecret.local.swift` | **Personal Debug only** — `package-ipa.sh` fails closed if that value appears; strip before a public IPA |
 | OAuth access/refresh tokens | **No — must never be baked in** |
 
 **Rules:**
 
 1. Only public Client IDs go in `apps/web/.env.local`. Register MAL as **iOS** or **other** (public client, PKCE, **no secret**). Web-type MAL apps are not supported.
-2. AniList Client Secret stays in gitignored `AnilistSecret.local.swift` via `scripts/set-anilist-secret.sh` — never Settings UI, never `NEXT_PUBLIC_*`.
+2. Validate the AniList callback URL and state before saving the token to Keychain. Keep callback fragments out of the Capacitor URL proxy.
 3. If a secret was ever present in an older build or chat/log, **rotate it** in the provider console and rebuild — treat the old value as compromised.
 4. Always use `pnpm package:ipa` (or `bash scripts/preflight-release.sh` then `bash scripts/package-ipa.sh`). Do not zip an `.app` by hand for public releases.
 5. Re-scan before upload: `bash scripts/preflight-release.sh` and confirm the packaged IPA has no unexpected secret identifiers.
@@ -301,7 +304,6 @@ Architecture notes for contributors: [docs/REFERENCE.md](./docs/REFERENCE.md) (b
 | `scripts/sync-swift-into-cap.sh` | Copy `ios/App/*` → Cap `App/Saizen/` |
 | `scripts/build-libtorrent-ios.sh` | Build ios-arm64 libtorrent into `ios/vendor/` |
 | `scripts/register-local-ios-plugins.mjs` | Register local Capacitor plugins |
-| `scripts/set-anilist-secret.sh` | Write gitignored AniList Client Secret for Authorization Code |
 | `scripts/fix-capacitor-html.mjs` | Fix relative asset paths for WKWebView |
 | `scripts/package-ipa.sh` | Secret-scanned zip of DerivedData `App.app` → `dist/Saizen-v*.ipa` |
 | `scripts/preflight-release.sh` | Fail-closed gate: no secrets in env/source/out before release |

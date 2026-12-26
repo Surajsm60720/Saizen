@@ -28,7 +28,7 @@ export function PersonRail({
   if (!people.length) return null
 
   return (
-    <section className={cn('space-y-4', className)}>
+    <section className={cn('space-y-3', className)}>
       <div>
         <h2 className="text-section">{title}</h2>
         {subtitle ? (
@@ -36,16 +36,16 @@ export function PersonRail({
         ) : null}
       </div>
       <div className="scrollbar-hide -mx-4 overflow-x-auto px-4 pb-1.5 sm:-mx-5 sm:px-5">
-        <ul className="flex gap-3.5">
+        <ul className="flex gap-3">
           {people.map((p) => {
             const card = (
               <div
                 className={cn(
-                  'overflow-hidden rounded-2xl bg-card ring-1 ring-white/8',
+                  'overflow-hidden',
                   p.href && 'transition-opacity active:opacity-80'
                 )}
               >
-                <div className="relative aspect-[3/4] bg-zinc-900">
+                <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-zinc-900">
                   {p.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -68,13 +68,13 @@ export function PersonRail({
                     />
                   ) : null}
                 </div>
-                <div className="space-y-0.5 p-2">
-                  <p className="truncate text-[0.72rem] font-medium leading-tight">{p.name}</p>
+                <div className="space-y-0.5 pt-2">
+                  <p className="line-clamp-2 text-sm font-semibold leading-tight">{p.name}</p>
                   {p.detail ? (
-                    <p className="truncate text-[0.62rem] text-muted-foreground">{p.detail}</p>
+                    <p className="truncate text-xs text-muted-foreground">{p.detail}</p>
                   ) : null}
                   {p.role ? (
-                    <p className="truncate text-[0.58rem] text-muted-foreground capitalize">
+                    <p className="truncate text-xs text-muted-foreground capitalize">
                       {p.role.replaceAll('_', ' ').toLowerCase()}
                     </p>
                   ) : null}
@@ -83,7 +83,7 @@ export function PersonRail({
             )
 
             return (
-              <li key={`${p.id}-${p.role ?? ''}-${p.detail ?? ''}`} className="w-[5.75rem] shrink-0">
+              <li key={`${p.id}-${p.role ?? ''}-${p.detail ?? ''}`} className="w-[6.25rem] shrink-0">
                 {p.href ? (
                   <Link href={p.href} className="block outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     {card}

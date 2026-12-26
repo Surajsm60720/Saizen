@@ -75,23 +75,14 @@ export default function AdultSettingsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Adult content"
-        description="One switch unlocks NSFW sources and the Adult tab. Off keeps everything on disk but hidden."
-      />
+      <Link href="/app/settings/" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">← Settings</Link>
+      <PageHeader title="Adult content" />
 
-      <div className="space-y-7">
-        <SettingsGroup
-          title="Master switch"
-          description={
-            adultMode
-              ? 'Adult Mode is on. The Adult tab appears in the tab bar. NSFW modules and adult downloads are visible. Incognito was turned on the first time you enabled this (you can turn Incognito off anytime).'
-              : 'Adult Mode is off. NSFW modules stay installed but do not appear. Adult downloads stay on disk but are hidden. The Adult tab and adult search are unavailable. Main Home and Search stay SFW.'
-          }
-        >
+      <div className="space-y-5">
+        <SettingsGroup>
           <SettingsRow
             label="Adult Mode"
-            hint={adultMode ? 'Unlocked' : 'Ghosted'}
+            hint={adultMode ? 'The Adult tab and saved titles are visible.' : 'Adult sources and downloads are hidden. Files stay on this device.'}
           >
             <Switch
               checked={adultMode}
@@ -103,18 +94,23 @@ export default function AdultSettingsPage() {
           </SettingsRow>
         </SettingsGroup>
 
+        <section className="space-y-2">
+          <h2 className="text-section">Privacy</h2>
+          <p className="text-sm text-muted-foreground">Adult titles use a separate catalog and search. Incognito turns on the first time you enable Adult Mode.</p>
+          <p className="text-sm text-muted-foreground">Turning Adult Mode off also turns off Incognito. Regular history and list sync resume.</p>
+        </section>
         <SettingsGroup
           title="Primary source"
-          description="Adult home and search pull from one enabled NSFW module at a time."
+          description="Adult home and search use this source."
         >
           {!adultMode ? (
-            <div className="px-3.5 py-3 text-sm text-muted-foreground">
+            <div className="py-3 text-sm text-muted-foreground">
               Turn on Adult Mode to choose a primary source.
             </div>
           ) : loading ? (
-            <div className="px-3.5 py-3 text-sm text-muted-foreground">Loading modules…</div>
+            <div className="py-3 text-sm text-muted-foreground">Loading modules…</div>
           ) : enabledNsfw.length === 0 ? (
-            <div className="space-y-2 px-3.5 py-3 text-sm text-muted-foreground">
+            <div className="space-y-2 py-3 text-sm text-muted-foreground">
               <p>No enabled NSFW modules yet.</p>
               <Link
                 href="/app/adult/modules/"
@@ -126,7 +122,7 @@ export default function AdultSettingsPage() {
               </Link>
             </div>
           ) : (
-            <div className="px-3.5 py-3">
+            <div className="py-3">
               <label htmlFor="adult-primary" className="sr-only">
                 Primary NSFW module
               </label>
@@ -155,12 +151,12 @@ export default function AdultSettingsPage() {
             href="/app/adult/modules/"
             scroll={false}
             onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
+            className="flex min-h-12 items-center justify-between gap-3 py-2.5 text-foreground transition-colors hover:bg-muted/40"
           >
             <div>
               <div className="text-sm font-medium">Adult modules</div>
               <div className="text-xs text-muted-foreground">
-                Install and enable NSFW stream sources
+                Install and enable adult sources
               </div>
             </div>
             <ChevronRight className="size-4 text-muted-foreground" />

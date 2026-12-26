@@ -42,6 +42,8 @@ function pickTitle(title: RawEpisode['title']): string {
 }
 
 function parseEpisodeNumber(key: string, raw: RawEpisode): number | null {
+  // AniZip can number both the main episode and a special (8 and S8) as 8.
+  if (/^[a-z]+[0-9]+$/i.test(key)) return null
   if (typeof raw.episodeNumber === 'number' && raw.episodeNumber > 0) {
     return raw.episodeNumber
   }

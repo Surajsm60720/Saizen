@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, SlidersHorizontal, X } from 'lucide-react'
+import Link from 'next/link'
+import { ChevronDown, ChevronLeft, ChevronUp, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import type { ExtraModuleCatalog, InstalledModule, ModuleCatalogEntry } from '@saizen/shared'
 import { PageHeader } from '@/components/saizen'
 import { Badge } from '@/components/ui/badge'
@@ -18,6 +19,7 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getNative } from '@/lib/native'
+import { whenBridgeReady } from '@/lib/native/ready'
 
 const selectClass =
   'h-11 w-full appearance-none rounded-lg border border-white/10 bg-[#1c1c1e] bg-[length:1rem] bg-[right_0.65rem_center] bg-no-repeat px-3 pr-9 text-base text-foreground outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/25'
@@ -62,13 +64,22 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   const [qualityFilter, setQualityFilter] = useState('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
-  const [catalogUrlOpen, setCatalogUrlOpen] = useState(true)
+  const [catalogUrlOpen, setCatalogUrlOpen] = useState(false)
   const [customUrl, setCustomUrl] = useState('')
   const [customName, setCustomName] = useState('')
   const [extraCatalogUrl, setExtraCatalogUrl] = useState('')
 
-  const native = getNative()
-  const isApp = native.isApp
+  const [bridge, setBridge] = useState<ReturnType<typeof getNative> | null>(null)
+  const native = bridge ?? getNative()
+  const isApp = bridge?.isApp ?? false
+
+  useEffect(() => {
+    let active = true
+    void whenBridgeReady().then(() => {
+      if (active) setBridge(getNative())
+    })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (showNsfw) {
@@ -120,9 +131,8 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   }, [native])
 
   useEffect(() => {
-    void loadAll()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount once
-  }, [])
+    if (bridge) void loadAll()
+  }, [bridge, loadAll])
 
   const installedIds = useMemo(() => new Set(installed.map((m) => m.id)), [installed])
 
@@ -138,18 +148,18 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
 
   const normalizedQuery = useMemo(() => search.trim().toLowerCase(), [search])
 
+  const sourceOrder = useMemo(
+    () => installed.filter((m) => isNsfwEntry(m) === showNsfw),
+    [installed, showNsfw]
+  )
   const filteredInstalled = useMemo(() => {
-    const base = installed.filter((m) => {
-      if (enabledOnly && !m.enabled) return false
-      if (showNsfw ? !isNsfwEntry(m) : isNsfwEntry(m)) return false
-      return true
-    })
+    const base = sourceOrder.filter((m) => !enabledOnly || m.enabled)
     if (!normalizedQuery) return base
     return base.filter((m) => {
       const hay = [m.name, m.id, m.baseUrl ?? ''].filter(Boolean).join(' · ').toLowerCase()
       return hay.includes(normalizedQuery)
     })
-  }, [enabledOnly, installed, normalizedQuery, showNsfw])
+  }, [enabledOnly, sourceOrder, normalizedQuery])
 
   const filteredCatalog = useMemo(() => {
     const base = catalogVisible.filter((e) => {
@@ -228,7 +238,8 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
     if (!native.installModule) return
     if (filteredCatalog.length !== 1) return
     setTab('browse')
-    await installEntry(filteredCatalog[0]!)
+    const entry = filteredCatalog[0]!
+    if (window.confirm(`Install ${entry.sourceName} from the catalog?`)) await installEntry(entry)
   }
 
   async function testModule(id: string, name: string) {
@@ -289,7 +300,10 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
     if (!native.reorderModules) return
     const ids = installed.map((m) => m.id)
     const idx = ids.indexOf(id)
-    const swap = idx + dir
+    const current = sourceOrder.findIndex((m) => m.id === id)
+    const adjacent = sourceOrder[current + dir]
+    if (!adjacent) return
+    const swap = ids.indexOf(adjacent.id)
     if (idx < 0 || swap < 0 || swap >= ids.length) return
     ;[ids[idx], ids[swap]] = [ids[swap], ids[idx]]
     setBusyId(id)
@@ -552,61 +566,48 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
 
   return (
     <>
+      <Link
+        href={showNsfw ? '/app/adult/settings/' : '/app/settings/'}
+        className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground"
+      >
+        <ChevronLeft className="size-4" />
+        {showNsfw ? 'Adult settings' : 'Settings'}
+      </Link>
       <PageHeader
         title={showNsfw ? 'Adult modules' : 'Modules'}
-        description={
-          showNsfw
-            ? 'NSFW stream sources only. Separate from Settings → Modules.'
-            : 'SFW stream sources only. NSFW sources live under Adult settings.'
-        }
+        dense
         action={
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="relative mt-0.5 shrink-0 gap-1.5"
-              onClick={() => setFiltersOpen(true)}
-              aria-label="Open filters"
-            >
-              <SlidersHorizontal className="size-3.5" />
-              Filters
-              {filterChips.length > 0 ? (
-                <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-                  {filterChips.length}
-                </span>
-              ) : null}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-0.5 min-h-8"
-              onClick={() => void loadAll()}
-              disabled={loading}
-            >
-              Refresh
-            </Button>
-          </div>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="-mt-2 size-11"
+            aria-label="Refresh modules"
+            onClick={() => void loadAll()}
+            disabled={loading}
+          >
+            <RefreshCw className={loading ? 'motion-safe:animate-spin' : undefined} />
+          </Button>
         }
       />
 
-      {!isApp ? (
+      {bridge && !isApp ? (
         <p className="mb-3 text-sm text-muted-foreground">
-          Install and test run in the iOS app.
+          Install and test modules in the iOS app.
         </p>
       ) : null}
 
       {error ? (
-        <p className="mb-3 whitespace-pre-wrap text-sm text-destructive">{error}</p>
+        <p role="alert" className="mb-3 whitespace-pre-wrap text-sm text-destructive">{error}</p>
       ) : null}
       {status ? (
-        <p className="mb-3 text-sm text-muted-foreground">{status}</p>
+        <p role="status" className="mb-3 text-sm text-muted-foreground">{status}</p>
       ) : null}
 
       <div className="flex gap-2">
         <Input
           className="min-h-11"
-          placeholder="Search by name or provider"
+          aria-label="Search sources"
+          placeholder="Search sources"
           value={search}
           enterKeyHint="search"
           onChange={(e) => setSearch(e.target.value)}
@@ -615,17 +616,30 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
             void quickAddFromCatalog()
           }}
         />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="relative min-h-11 shrink-0 gap-1.5"
+          onClick={() => setFiltersOpen(true)}
+          aria-label="Open filters"
+        >
+          <SlidersHorizontal className="size-3.5" />
+          Filters
+          {filterChips.length > 0 ? (
+            <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+              {filterChips.length}
+            </span>
+          ) : null}
+        </Button>
       </div>
-
-      <div className="mt-3 rounded-lg border border-border/50 px-3 py-2.5">
-        <p className="text-xs text-muted-foreground">
-          {showNsfw
-            ? enabledNsfwCount > 0
-              ? `${enabledNsfwCount} NSFW source(s) enabled — used by the Adult tab.`
-              : 'Install and enable an NSFW source, then set it as primary in Adult settings.'
-            : 'This list never shows NSFW modules. Open Adult settings → Adult modules for those.'}
+      {showNsfw && !loading ? (
+        <p className="text-meta mt-2">
+          {enabledNsfwCount > 0
+            ? `${enabledNsfwCount} enabled for the Adult tab`
+            : 'Enable a source, then choose it in Adult settings.'}
         </p>
-      </div>
+      ) : null}
 
       {brokenCatalogInstalls.length > 0 ? (
         <p className="mt-2 text-xs text-destructive">
@@ -676,7 +690,8 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
           <TabsTrigger value="browse">Browse ({filteredCatalog.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="installed" className="mt-5 space-y-3.5">
+        <TabsContent value="installed" className="mt-4 space-y-2">
+          {filteredInstalled.length > 0 ? <h2 className="text-section">Source order</h2> : null}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading modules…</p>
           ) : filteredInstalled.length === 0 ? (
@@ -688,16 +703,16 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
           ) : (
             <ul className="flex flex-col gap-2">
               {filteredInstalled.map((mod) => {
-                const fullIndex = installed.findIndex((m) => m.id === mod.id)
+                const fullIndex = sourceOrder.findIndex((m) => m.id === mod.id)
                 return (
                   <li
                     key={mod.id}
-                    className="rounded-xl border border-border/60 bg-card px-3.5 py-3.5"
+                    className="border-b border-border/60 py-2"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <div className="truncate text-sm font-semibold">{mod.name}</div>
+                          <div className="truncate text-[15px] font-semibold">{mod.name}</div>
                           {isNsfwEntry(mod) ? (
                             <Badge variant="outline" className="shrink-0 text-[10px]">
                               NSFW
@@ -705,26 +720,27 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                           ) : null}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {mod.baseUrl || mod.id}
+                          Priority {fullIndex + 1} · {mod.baseUrl || mod.id}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <Switch
                           id={`mod-${mod.id}`}
+                          aria-label={`Enable ${mod.name}`}
                           checked={mod.enabled}
                           disabled={busyId === mod.id}
                           onCheckedChange={(enabled) => void toggle(mod.id, enabled)}
                         />
                         <Label htmlFor={`mod-${mod.id}`} className="text-xs text-muted-foreground">
-                          On
+                          {mod.enabled ? 'On' : 'Off'}
                         </Label>
                       </div>
                     </div>
-                    <div className="mt-3 flex items-center justify-between gap-2">
+                    <div className="mt-1 flex items-center justify-between gap-2">
                       <Button
                         variant="outline"
                         size="sm"
-                        className="min-h-9"
+                        className="min-h-11"
                         disabled={!isApp || busyId === mod.id}
                         onClick={() => void testModule(mod.id, mod.name)}
                       >
@@ -734,9 +750,9 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="size-9 p-0"
+                          className="size-11 p-0"
                           disabled={busyId === mod.id || fullIndex === 0}
-                          aria-label="Move up"
+                          aria-label={`Move ${mod.name} up`}
                           onClick={() => void move(mod.id, -1)}
                         >
                           <ChevronUp className="size-4" />
@@ -744,9 +760,9 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="size-9 p-0"
-                          disabled={busyId === mod.id || fullIndex === installed.length - 1}
-                          aria-label="Move down"
+                          className="size-11 p-0"
+                          disabled={busyId === mod.id || fullIndex === sourceOrder.length - 1}
+                          aria-label={`Move ${mod.name} down`}
                           onClick={() => void move(mod.id, 1)}
                         >
                           <ChevronDown className="size-4" />
@@ -754,9 +770,11 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="min-h-9 text-destructive"
+                          className="min-h-11 text-destructive"
                           disabled={busyId === mod.id}
-                          onClick={() => void remove(mod.id)}
+                          onClick={() => {
+                            if (window.confirm(`Remove ${mod.name} from installed sources?`)) void remove(mod.id)
+                          }}
                         >
                           Remove
                         </Button>
@@ -767,6 +785,13 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
               })}
             </ul>
           )}
+          <Button
+            variant="outline"
+            className="min-h-11 w-full"
+            onClick={() => setTab('browse')}
+          >
+            Browse sources
+          </Button>
         </TabsContent>
 
         <TabsContent value="browse" className="mt-5 space-y-5">
@@ -774,6 +799,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
             <button
               type="button"
               className="flex w-full items-center justify-between py-1 text-sm font-medium"
+              aria-expanded={catalogUrlOpen}
               onClick={() => setCatalogUrlOpen((open) => !open)}
             >
               Extra catalog URL
@@ -784,8 +810,9 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
             {catalogUrlOpen ? (
               <div className="mt-2 flex flex-col gap-2 pb-1">
                 <p className="text-xs text-muted-foreground">
-                  Paste an HTTPS index.json (e.g. saizen-modules). Turns on Show NSFW and installs
-                  listed sources like Hstream.
+                  {showNsfw
+                    ? 'Enter an HTTPS index.json URL to add the catalog and install its adult sources.'
+                    : 'Enter an HTTPS index.json URL to add its sources to Browse.'}
                 </p>
                 <Input
                   className="min-h-10"
@@ -798,7 +825,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                   disabled={!isApp || busyId === 'extra-catalog' || !extraCatalogUrl.trim()}
                   onClick={() => void addExtraCatalog()}
                 >
-                  Add catalog & install
+                  {showNsfw ? 'Add catalog and install' : 'Add catalog'}
                 </Button>
                 {extraCatalogs.length > 0 ? (
                   <ul className="space-y-1.5 pt-1">
@@ -813,7 +840,9 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                           size="sm"
                           className="h-8 shrink-0 text-destructive"
                           disabled={busyId === c.url}
-                          onClick={() => void removeExtraCatalog(c.url)}
+                          onClick={() => {
+                            if (window.confirm(`Remove catalog ${c.url}?`)) void removeExtraCatalog(c.url)
+                          }}
                         >
                           Remove
                         </Button>
@@ -829,6 +858,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
             <button
               type="button"
               className="flex w-full items-center justify-between py-1 text-sm font-medium"
+              aria-expanded={addOpen}
               onClick={() => setAddOpen((open) => !open)}
             >
               Add from URL
@@ -858,8 +888,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  index.json is treated as a catalog (installs Hstream etc.). .js is a single
-                  module script.
+                  Use a .js file for one module or index.json for a catalog.
                 </p>
               </div>
             ) : null}
@@ -900,7 +929,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="min-h-9 shrink-0"
+                      className="min-h-11 shrink-0"
                       disabled={!isApp || busyId === entry.id}
                       onClick={() => void installEntry(entry)}
                     >
@@ -915,11 +944,11 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
       </Tabs>
 
       <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-        <SheetContent side="bottom" className="max-h-[80dvh] rounded-t-2xl">
+        <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl">
           <SheetHeader>
             <SheetTitle>Filters</SheetTitle>
             <SheetDescription>
-              Narrow installed sources and the catalog. Test uses the sample title below.
+              Enabled only applies to installed sources. Stream type and quality filter Browse.
             </SheetDescription>
           </SheetHeader>
           <div className="space-y-4 px-4 pb-[calc(1rem+var(--safe-bottom))]">
@@ -932,12 +961,6 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
                 checked={enabledOnly}
                 onCheckedChange={setEnabledOnly}
               />
-            </div>
-
-            <div className="rounded-lg border border-border/50 px-3 py-2.5 text-sm text-muted-foreground">
-              {showNsfw
-                ? 'This page lists NSFW modules only.'
-                : 'This page lists SFW modules only.'}
             </div>
 
             <div className="space-y-1.5">
@@ -982,12 +1005,13 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
 
             <div className="space-y-1.5">
               <Label htmlFor="test-query" className="text-xs text-muted-foreground">
-                Test title (Overflow for Hstream)
+                Test title
               </Label>
+              <p className="text-meta">Only used when you test a source.</p>
               <Input
                 id="test-query"
                 className="min-h-11"
-                placeholder="Overflow"
+                placeholder={showNsfw ? 'Overflow' : 'Naruto'}
                 value={testQuery}
                 onChange={(e) => setTestQuery(e.target.value)}
               />

@@ -25,11 +25,11 @@ export function PosterRail({
     <section
       className={cn(
         'saizen-enter',
-        dense ? 'mt-7' : 'mt-8 sm:mt-10',
+        dense ? 'mt-4' : 'mt-5 sm:mt-7',
         className
       )}
     >
-      <div className="mb-3.5 flex items-baseline justify-between gap-3">
+      <div className="mb-2.5 flex items-baseline justify-between gap-3">
         <h2 className="text-section">{title}</h2>
         {viewMoreHref ? (
           <Link
@@ -40,7 +40,7 @@ export function PosterRail({
               hapticPress('selection')
               if (viewMorePreset) setPendingSearchPreset({ filters: viewMorePreset })
             }}
-            className="shrink-0 text-xs font-medium text-primary transition-opacity active:opacity-70"
+            className="shrink-0 py-2 text-[0.8125rem] text-muted-foreground transition-opacity active:opacity-70"
           >
             View more
           </Link>
@@ -48,7 +48,7 @@ export function PosterRail({
       </div>
       <div
         className={cn(
-          'saizen-stagger scrollbar-hide flex overflow-x-auto pb-2',
+          'scrollbar-hide flex snap-x snap-proximity overflow-x-auto pb-1',
           dense ? 'gap-2.5' : 'gap-3 sm:gap-3.5'
         )}
       >

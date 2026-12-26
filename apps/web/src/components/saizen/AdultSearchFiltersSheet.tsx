@@ -67,9 +67,9 @@ export function AdultSearchFiltersSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="max-h-[85dvh] rounded-t-2xl">
         <SheetHeader>
-          <SheetTitle>Filters</SheetTitle>
+          <SheetTitle className="text-page-title">Source tags</SheetTitle>
           <SheetDescription>
-            Tags from your primary source’s genre list. Combined with search text when you apply.
+            Add tags from your primary source to this search.
           </SheetDescription>
         </SheetHeader>
 
@@ -77,14 +77,14 @@ export function AdultSearchFiltersSheet({
           <div className="space-y-2">
             <Label className="text-xs text-muted-foreground">Selected</Label>
             {draft.genres.length === 0 ? (
-              <p className="text-sm text-muted-foreground">None yet — tap genres below.</p>
+              <p className="text-sm text-muted-foreground">Choose one or more tags below.</p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
                 {draft.genres.map((g) => (
-                  <button key={g} type="button" onClick={() => toggleGenre(g)}>
+                  <button key={g} className="min-h-10" type="button" aria-label={`Remove ${g}`} onClick={() => toggleGenre(g)}>
                     <Badge
                       variant="outline"
-                      className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px]"
+                      className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-xs"
                     >
                       {g}
                       <X className="size-3 opacity-70" />
@@ -110,11 +110,11 @@ export function AdultSearchFiltersSheet({
             />
             <div className="flex max-h-[40dvh] flex-wrap gap-1.5 overflow-y-auto">
               {available.map((g) => (
-                <button key={g} type="button" onClick={() => toggleGenre(g)}>
+                <button key={g} className="min-h-10" type="button" aria-label={`Remove ${g}`} onClick={() => toggleGenre(g)}>
                   <Badge
                     variant="outline"
                     className={cn(
-                      'rounded-full px-2.5 py-1 text-[11px]',
+                      'rounded-full px-2.5 py-1 text-xs',
                       'border-border/60 hover:border-primary/40'
                     )}
                   >
@@ -131,7 +131,7 @@ export function AdultSearchFiltersSheet({
             </div>
           </div>
 
-          <div className="flex gap-2 pt-1">
+          <div className="sticky bottom-0 flex gap-2 bg-background pt-3">
             <Button
               type="button"
               variant="outline"

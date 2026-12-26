@@ -9,8 +9,7 @@ extension Notification.Name {
 
 /// OAuth host for Saizen.
 ///
-/// AniList Authorization Code returns `?code=` on `saizen://…` (reliable).
-/// Client secret stays in Keychain / AnilistSecret.local.swift — never on the JS bridge.
+/// AniList returns a token fragment. MAL returns an authorization code.
 /// Access tokens are written to Keychain and omitted from Cap plugin resolves.
 public enum AuthSession {
   private static var pendingExternal: PendingOAuth?
@@ -31,7 +30,7 @@ public enum AuthSession {
       asSession = nil
       asPresenter = nil
 
-      // Both AniList (`?code=`) and MAL (`?code=`) need ASWebAuthenticationSession.
+      // Both AniList (`#access_token=`) and MAL (`?code=`) need ASWebAuthenticationSession.
       // In-app WKWebView often fails to hand off `saizen://…` and leaves a broken page.
       let hostName = (url.host ?? "").lowercased()
       if hostName.contains("anilist.co") || hostName.contains("myanimelist.net") {
@@ -66,7 +65,7 @@ public enum AuthSession {
     return true
   }
 
-  // MARK: - ASWebAuthenticationSession (AniList + MAL → saizen://?code=)
+  // MARK: - ASWebAuthenticationSession (AniList + MAL → saizen://)
 
   private static func startASWeb(
     url: URL,
@@ -139,7 +138,7 @@ public enum AuthSession {
     let alert = UIAlertController(
       title: "Continue in Safari",
       message:
-        "After Approve, Safari should open Saizen with the login code.\n"
+        "After Approve, Safari should open Saizen to finish sign-in.\n"
         + "Redirect URL must stay: saizen://anilist/callback",
       preferredStyle: .alert
     )

@@ -1,9 +1,10 @@
 import type { FranchiseGraph } from '@/lib/anilist'
 
-export type AnimeDetailTab = 'overview' | 'franchise'
+export type AnimeDetailTab = 'overview' | 'about' | 'franchise'
 
 export type AnimeSession = {
   tab: AnimeDetailTab
+  firstEpisode?: number
   scrollY: number
 }
 
@@ -11,7 +12,7 @@ const sessions = new Map<number, AnimeSession>()
 const franchiseCache = new Map<number, FranchiseGraph>()
 
 function isTab(v: unknown): v is AnimeDetailTab {
-  return v === 'overview' || v === 'franchise'
+  return v === 'overview' || v === 'about' || v === 'franchise'
 }
 
 export function getAnimeSession(id: number): AnimeSession | null {
@@ -23,6 +24,7 @@ export function setAnimeSession(id: number, patch: Partial<AnimeSession>): Anime
   if (!Number.isFinite(id) || id <= 0) return null
   const prev = sessions.get(id) ?? { tab: 'overview', scrollY: 0 }
   const next: AnimeSession = {
+    firstEpisode: patch.firstEpisode ?? prev.firstEpisode,
     tab: isTab(patch.tab) ? patch.tab : prev.tab,
     scrollY:
       typeof patch.scrollY === 'number' && Number.isFinite(patch.scrollY)

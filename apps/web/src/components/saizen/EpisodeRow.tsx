@@ -1,7 +1,6 @@
 'use client'
 
 import { Check, ChevronRight, Clock } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 
@@ -22,6 +21,9 @@ export function EpisodeRow({
   episode,
   onSelect,
   downloaded,
+  active,
+  minutesLeft,
+  queued,
   selecting,
   selected,
   className
@@ -29,6 +31,9 @@ export function EpisodeRow({
   episode: EpisodeItem
   onSelect: () => void
   downloaded?: boolean
+  active?: boolean
+  minutesLeft?: number
+  queued?: boolean
   selecting?: boolean
   selected?: boolean
   className?: string
@@ -43,103 +48,37 @@ export function EpisodeRow({
         if (!unreleased) hapticPress(selecting ? 'selection' : 'light')
         onSelect()
       }}
-      disabled={unreleased}
+      disabled={unreleased || Boolean(selecting && (downloaded || queued))}
+      aria-pressed={selecting ? selected : undefined}
+      aria-current={active ? 'step' : undefined}
       className={cn(
-        'group flex w-full items-center gap-3 rounded-2xl border px-2.5 py-2 text-left',
-        'transition-[transform,border-color,background-color,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
-        'saizen-press',
-        unreleased
-          ? 'cursor-not-allowed border-white/5 bg-white/[0.02] opacity-55'
-            : watched
-            ? 'border-white/6 bg-white/[0.015] opacity-55 grayscale-[0.35]'
-            : selected
-              ? 'border-primary/40 bg-primary/10'
-            : 'border-white/10 bg-white/[0.03] active:bg-white/[0.06]',
+        'saizen-press flex min-h-16 w-full items-center gap-3 rounded-lg py-1.5 text-left active:bg-white/5 disabled:opacity-55',
+        selected && selecting && 'bg-primary/10',
         className
       )}
     >
-      <div
-        className={cn(
-          'relative h-14 w-[5.5rem] shrink-0 overflow-hidden rounded-xl bg-muted ring-1 ring-white/10',
-          (unreleased || watched) && 'grayscale'
-        )}
-      >
+      <div className="relative flex aspect-video w-[26%] max-w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-sm text-muted-foreground">
         {episode.thumbnail ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={episode.thumbnail}
-            alt=""
-            className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-          />
+          <img src={episode.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />
         ) : (
-          <div className="text-section flex size-full items-center justify-center bg-zinc-900 text-lg text-white/35">
-            {String(episode.number).padStart(2, '0')}
-          </div>
+          <span>Ep {episode.number}</span>
         )}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 py-0.5 text-[0.6rem] font-semibold text-white/90">
-          EP {episode.number}
-        </div>
-        {unreleased ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-            <Clock className="size-4 text-white/90" />
-          </div>
-        ) : watched ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/45">
-            <Check className="size-4 text-white/90" />
-          </div>
-        ) : null}
+        {watched && <span className="absolute right-1 bottom-1 rounded-full bg-black/80 p-1 text-white"><Check className="size-3" /></span>}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[0.68rem] font-medium tracking-[0.14em] text-muted-foreground uppercase">
-            Episode {episode.number}
-          </span>
-          {unreleased ? (
-            <Badge variant="outline" className="h-5 text-[0.65rem] text-muted-foreground">
-              Not aired
-            </Badge>
-          ) : watched ? (
-            <Badge variant="outline" className="h-5 text-[0.65rem] text-muted-foreground">
-              Watched
-            </Badge>
-          ) : null}
-          {downloaded ? (
-            <Badge variant="secondary" className="h-5 text-[0.65rem]">
-              Downloaded
-            </Badge>
-          ) : null}
-          {selecting && !unreleased ? (
-            <Badge variant={selected ? 'default' : 'outline'} className="h-5 text-[0.65rem]">
-              {selected ? 'Selected' : 'Select'}
-            </Badge>
-          ) : null}
+        <div className="line-clamp-2 text-[0.9375rem] font-semibold leading-tight">
+          {episode.title === `Episode ${episode.number}` ? episode.title : `${episode.number} · ${episode.title}`}
         </div>
-        <div
-          className={cn(
-            'truncate text-sm font-semibold',
-            watched && 'text-muted-foreground'
-          )}
-        >
-          {episode.title}
+        <div className="mt-1 text-[0.8125rem] leading-tight text-muted-foreground">
+          {active && <span className="text-primary">Continue · </span>}
+          {[watched && 'Watched', downloaded ? 'Saved' : queued && 'In queue', minutesLeft ? `${minutesLeft} min left` : episode.meta].filter(Boolean).join(' · ')}
         </div>
-        {episode.synopsis ? (
-          <p className="mt-0.5 line-clamp-2 text-[0.7rem] leading-snug text-muted-foreground/90">
-            {episode.synopsis}
-          </p>
-        ) : episode.meta ? (
-          <div className="truncate text-xs text-muted-foreground">{episode.meta}</div>
-        ) : null}
-        {episode.synopsis && episode.meta ? (
-          <div className="mt-0.5 truncate text-[0.65rem] text-muted-foreground/70">
-            {episode.meta}
-          </div>
-        ) : null}
       </div>
-      {!unreleased ? (
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-      ) : null}
+      {unreleased ? <Clock className="size-4" /> : selecting ? (
+        <span className={cn('grid size-5 place-items-center rounded-full border', selected && 'bg-primary text-primary-foreground')}>
+          {selected && <Check className="size-3.5" />}
+        </span>
+      ) : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
     </button>
   )
 }
@@ -151,7 +90,7 @@ export function EpisodeList({
   children: React.ReactNode
   className?: string
 }) {
-  return <ul className={cn('flex flex-col gap-2.5', className)}>{children}</ul>
+  return <ul className={cn('flex flex-col gap-0.5', className)}>{children}</ul>
 }
 
 function formatAirDate(airingAt?: number | null): string | undefined {

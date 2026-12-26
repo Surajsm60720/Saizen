@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
@@ -38,14 +38,14 @@ import { isAnilistConnected, isMalConnected } from '@/lib/auth/tokens'
 import type { AniListStatus } from '@/lib/auth/sync'
 import { listContinueWatching, recordContinueWatching } from '@/lib/watch/continue'
 import { getProbedDurationSec } from '@/lib/watch/episodeMeta'
-import { isEpisodeWatched } from '@/lib/watch/progress'
+import { getWatchProgress, isEpisodeWatched } from '@/lib/watch/progress'
 import { setActivePlayback } from '@/lib/watch/activePlayback'
 import { getWatchSettings } from '@/lib/watch/settings'
 import { getDownloadSettings } from '@/lib/downloads/settings'
 import { seasonFolderLabel } from '@/lib/downloads/season'
 import { isIncognitoMode, subscribeIncognitoMode } from '@/lib/privacy/incognito'
 import { pickStreamForQuality } from '@/lib/downloads/resolve'
-import { subscribeLibraryForMedia } from '@/lib/downloads/store'
+import { subscribeLibraryForMedia, useDownloadStore } from '@/lib/downloads/store'
 import { toast } from 'sonner'
 import {
   consumePendingPlayerAction,
@@ -95,6 +95,7 @@ function AnimeDetail() {
   /** Bumped to re-fetch after WebView process death / transient AniList failures. */
   const [mediaReloadToken, setMediaReloadToken] = useState(0)
   const [selected, setSelected] = useState<EpisodeItem | null>(null)
+  const sourceRequest = useRef(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [streamsSearching, setStreamsSearching] = useState(false)
   const [streamCandidates, setStreamCandidates] = useState<StreamCandidate[]>([])
@@ -120,9 +121,11 @@ function AnimeDetail() {
   const [detailTab, setDetailTab] = useState<AnimeDetailTab>(
     () => getAnimeSession(id)?.tab ?? 'overview'
   )
+  const [rangeStart, setRangeStart] = useState(() => getAnimeSession(id)?.firstEpisode)
   const [sessionId, setSessionId] = useState(id)
   if (sessionId !== id) {
     setSessionId(id)
+    setRangeStart(getAnimeSession(id)?.firstEpisode)
     setDetailTab(getAnimeSession(id)?.tab ?? 'overview')
   }
   const [franchise, setFranchise] = useState<FranchiseGraph | null>(null)
@@ -140,6 +143,13 @@ function AnimeDetail() {
     setIncognito(isIncognitoMode())
     return subscribeIncognitoMode(setIncognito)
   }, [])
+
+  const { jobs } = useDownloadStore()
+  const queuedEps = useMemo(() => new Set(jobs.filter((job) =>
+    job.mediaId === id && !job.isAdult && (!job.isIncognito || incognito) &&
+    ['queued', 'downloading', 'paused'].includes(job.status)
+  ).map((job) => job.episode)), [jobs, id, incognito])
+  const unavailableEps = useMemo(() => new Set([...downloadedEps, ...queuedEps]), [downloadedEps, queuedEps])
 
   const LIST_STATUS_LABELS: Record<string, string> = {
     CURRENT: 'Watching',
@@ -160,6 +170,7 @@ function AnimeDetail() {
       }
       setLoading(true)
       setError('')
+      sourceRequest.current++
       setSelected(null)
       setSheetOpen(false)
       setStreamCandidates([])
@@ -270,7 +281,7 @@ function AnimeDetail() {
       const byEp = new Map<number, string>()
       const showIncognito = isIncognitoMode()
       for (const e of entries) {
-        if (e.isIncognito && !showIncognito) continue
+        if (e.isAdult || (e.isIncognito && !showIncognito)) continue
         if (e.status === 'completed' || e.progress >= 1) {
           eps.add(e.episode)
           byEp.set(e.episode, e.id)
@@ -280,7 +291,7 @@ function AnimeDetail() {
       setDownloadedByEp(byEp)
     }
     return subscribeLibraryForMedia(id, apply)
-  }, [id])
+  }, [id, incognito])
 
   useEffect(() => {
     if (!id || !listConnected) return
@@ -666,6 +677,7 @@ function AnimeDetail() {
   const searchSources = useCallback(
     (ep: EpisodeItem) => {
       if (!media || ep.unreleased) return
+      const request = ++sourceRequest.current
       setSelected(ep)
       setSheetOpen(true)
       setStreamCandidates([])
@@ -680,6 +692,7 @@ function AnimeDetail() {
           // Cap wires SaizenModules in AppShell — wait so we don't hit web stubs
           // (empty listModules / throw resolveStreams) and show a blank sheet.
           await whenBridgeReady()
+          if (request !== sourceRequest.current) return
           const native = getNative()
           if (!native.isApp || !native.resolveStreams || !native.listModules) {
             setStreamCandidates([])
@@ -687,6 +700,7 @@ function AnimeDetail() {
             return
           }
           const modules = await native.listModules()
+          if (request !== sourceRequest.current) return
           const names: Record<string, string> = {}
           for (const m of modules) names[m.id] = m.name
           setModuleNames(names)
@@ -704,22 +718,18 @@ function AnimeDetail() {
             query,
             allowNsfw: false
           })
+          if (request !== sourceRequest.current) return
           const list = candidates ?? []
           setStreamCandidates(list)
-          setStreamStatus(
-            list.length > 0
-              ? `${list.length} stream(s) from modules`
-              : enabled.some((m) => /pahe/i.test(m.name) || m.id === 'jLCx0')
-                ? 'No streams — AnimePahe’s bypass is down; install Animex in Settings → Modules'
-                : 'No streams from modules — try another module in Settings → Modules'
-          )
+          setStreamStatus(list.length ? '' : 'No streams found. Try another source in Modules.')
         } catch (e) {
+          if (request !== sourceRequest.current) return
           setStreamCandidates([])
           setStreamStatus(
             `Streams unavailable: ${e instanceof Error ? e.message : String(e)}`
           )
         } finally {
-          setStreamsSearching(false)
+          if (request === sourceRequest.current) setStreamsSearching(false)
         }
       })()
     },
@@ -796,9 +806,9 @@ function AnimeDetail() {
     const quality = getDownloadSettings().preferredQuality
     const query =
       media.title.romaji || media.title.english || displayTitle(media)
-    const pending = targets.filter((ep) => !downloadedEps.has(ep.number))
+    const pending = targets.filter((ep) => !unavailableEps.has(ep.number))
     if (!pending.length) {
-      toast.message('Selected episodes are already saved')
+      toast.message('Episodes already saved or queued')
       setDownloadBusy(false)
       return
     }
@@ -991,9 +1001,9 @@ function AnimeDetail() {
   if (loading) {
     return (
       <div className="-mx-4 space-y-6 sm:-mx-5">
-        <Skeleton className="h-[280px] w-full rounded-none bg-white/5 sm:h-[320px]" />
+        <Skeleton className="h-[calc(8rem+var(--safe-top))] w-full rounded-none bg-white/5 sm:h-40" />
         <div className="flex gap-5 px-4 sm:px-5">
-          <Skeleton className="h-48 w-[7.75rem] shrink-0 rounded-xl bg-white/8" />
+          <Skeleton className="h-32 w-[5.5rem] shrink-0 rounded-xl bg-white/8" />
           <div className="flex-1 space-y-3 pt-8">
             <Skeleton className="h-3 w-24 bg-white/8" />
             <Skeleton className="h-8 w-3/4 bg-white/10" />
@@ -1006,17 +1016,19 @@ function AnimeDetail() {
 
   if (error) {
     return (
-      <div className="space-y-3 pt-[calc(3.5rem+var(--safe-top))]">
-        <p className="text-sm text-destructive">{error}</p>
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="mx-auto max-w-sm space-y-4 pt-[calc(8rem+var(--safe-top))] text-center">
+        <h1 className="text-page-title">Can’t load this title</h1>
+        <p role="alert" className="text-sm text-muted-foreground">{error}</p>
+        <div className="flex flex-col items-center gap-2">
           <button
             type="button"
-            className="text-sm font-medium text-primary"
+            className="min-h-11 w-full rounded-xl bg-primary text-sm font-semibold text-primary-foreground"
             onClick={() => setMediaReloadToken((n) => n + 1)}
           >
             Try again
           </button>
-          <Link href="/" className="text-sm">
+          <Link href="/app/downloads/" className="py-3 text-sm">Open downloads</Link>
+          <Link href="/" className="py-3 text-sm">
             ← Home
           </Link>
         </div>
@@ -1026,14 +1038,32 @@ function AnimeDetail() {
   if (!media) return null
 
   const trailerUrl = trailerWatchUrl(media.trailer)
+  const pageSize = 24
+  const anchor = Math.max(1, (continueEpisode?.number ?? 1) - 1)
+  const starts = [anchor]
+  for (let n = anchor - pageSize; n > 1; n -= pageSize) starts.unshift(n)
+  if (anchor > 1) starts.unshift(1)
+  for (let n = anchor + pageSize; n <= episodes.length; n += pageSize) starts.push(n)
+  const first = rangeStart && starts.includes(rangeStart) ? rangeStart : anchor
+  const end = (starts[starts.indexOf(first) + 1] ?? episodes.length + 1) - 1
+  function showRange(firstEpisode: number) {
+    setRangeStart(firstEpisode)
+    setAnimeSession(id, { firstEpisode })
+  }
+  const summary = stripHtml(media.description)
+  const progress = continueEpisode && getWatchProgress(id, continueEpisode.number)
+  const minutesLeft = progress && progress.positionSec > 0 && !progress.completed
+    ? Math.max(0, Math.ceil((progress.durationSec - progress.positionSec) / 60))
+    : 0
+  const currentEpisode = selected && episodes.find((ep) => ep.number === selected.number)
+
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-4">
       <AnimeHeader
         title={displayTitle(media)}
         cover={media.coverImage?.large}
         banner={media.bannerImage}
-        description={stripHtml(media.description)}
         score={media.averageScore ?? media.meanScore}
         format={media.format}
         episodes={media.episodes}
@@ -1064,32 +1094,35 @@ function AnimeDetail() {
       <Tabs
         value={detailTab}
         onValueChange={(next) => {
-          const tab = next === 'franchise' ? 'franchise' : 'overview'
+          const tab = next === 'franchise' || next === 'about' ? next : 'overview'
           setDetailTab(tab)
           if (id) setAnimeSession(id, { tab })
         }}
-        className="gap-6"
+        className="gap-2"
       >
         <TabsList variant="line" className="w-full max-w-md">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="overview">Episodes</TabsTrigger>
+          <TabsTrigger value="about">About</TabsTrigger>
           <TabsTrigger value="franchise">Relations</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-9">
-          <section className="space-y-4">
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <h2 className="text-section">
-                  Episodes
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Tap an episode to hunt sources, or download for offline
-                </p>
-              </div>
+          <section>
+            <div className="flex items-center justify-between gap-1">
+              <select
+                aria-label="Episode range"
+                className="min-h-11 min-w-0 truncate bg-background text-sm text-muted-foreground"
+                value={first}
+                onChange={(event) => showRange(Number(event.target.value))}
+              >
+                {starts.map((n, index) => (
+                  <option key={n} value={n}>{n}–{(starts[index + 1] ?? episodes.length + 1) - 1} of {episodes.length}</option>
+                ))}
+              </select>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="rounded-lg px-2.5 py-1.5 text-[0.7rem] font-medium text-muted-foreground ring-1 ring-white/10 active:bg-white/[0.04]"
+                  className="min-h-11 px-2 text-sm text-muted-foreground active:bg-white/[0.04]"
                   onClick={() => {
                     setSelectingEps((v) => !v)
                     setSelectedEps(new Set())
@@ -1099,18 +1132,21 @@ function AnimeDetail() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-lg bg-primary px-2.5 py-1.5 text-[0.7rem] font-medium text-primary-foreground"
+                  className="min-h-11 px-2 text-sm text-primary"
                   onClick={() => setDownloadOpen(true)}
                 >
-                  Download
+                  Download{selectedEps.size ? ` (${selectedEps.size})` : ''}
                 </button>
               </div>
             </div>
             <EpisodeList>
-              {episodes.map((ep) => (
+              {episodes.slice(first - 1, end).map((ep) => (
                 <li key={ep.number}>
                   <EpisodeRow
                     episode={ep}
+                    active={continueEpisode?.number === ep.number}
+                    minutesLeft={continueEpisode?.number === ep.number ? minutesLeft : 0}
+                    queued={queuedEps.has(ep.number)}
                     downloaded={downloadedEps.has(ep.number)}
                     selecting={selectingEps}
                     selected={selectedEps.has(ep.number)}
@@ -1141,8 +1177,24 @@ function AnimeDetail() {
                 </li>
               ))}
             </EpisodeList>
+            {end < episodes.length && (
+              <button type="button" className="min-h-11 w-full text-sm text-primary" onClick={() => {
+                showRange(end + 1)
+                window.scrollTo(0, 0)
+              }}>
+                Next episodes · {end + 1}–{Math.min(end + pageSize, episodes.length)}
+              </button>
+            )}
           </section>
 
+        </TabsContent>
+        <TabsContent value="about" className="space-y-6 pt-3">
+          {summary && (
+            <section>
+              <h2 className="text-section">Story</h2>
+              <p className="mt-2 max-w-2xl text-[0.9375rem] leading-relaxed text-muted-foreground">{summary}</p>
+            </section>
+          )}
           <ThemeTracks
             tracks={themes}
             loading={themesLoading}
@@ -1209,14 +1261,6 @@ function AnimeDetail() {
         </TabsContent>
 
         <TabsContent value="franchise" className="space-y-7">
-          <div>
-            <h2 className="text-section">
-              Relations
-            </h2>
-            <p className="text-meta mt-0.5">
-              Watch order from AniList prequel/sequel links — same graph as before, cards only
-            </p>
-          </div>
           {franchiseLoading && related.length === 0 ? (
             <p className="text-sm text-muted-foreground">Loading related titles…</p>
           ) : null}
@@ -1256,7 +1300,8 @@ function AnimeDetail() {
         onOpenChange={(open) => {
           setSheetOpen(open)
         }}
-        episode={selected}
+        episode={currentEpisode ?? selected}
+        minutesLeft={selected?.number === continueEpisode?.number ? minutesLeft : 0}
         malId={media.idMal}
         durationMin={media.duration}
         streamsSearching={streamsSearching}
@@ -1265,7 +1310,7 @@ function AnimeDetail() {
         moduleNames={moduleNames}
         playing={playing}
         onPlayStream={(c) => void playStreamCandidate(c)}
-        onSaveStream={(c) => {
+        onSaveStream={selected && unavailableEps.has(selected.number) ? undefined : (c) => {
           if (!selected) return
           void enqueueStreamCandidate(c, selected)
             .then(() => toast.success(`Queued episode ${selected.number}`))
@@ -1274,6 +1319,8 @@ function AnimeDetail() {
       />
 
       <DownloadPickerSheet
+        key={downloadOpen ? 'open' : 'closed'}
+        unavailable={unavailableEps}
         open={downloadOpen}
         onOpenChange={setDownloadOpen}
         episodes={episodes}

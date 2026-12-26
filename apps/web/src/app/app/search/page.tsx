@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { SlidersHorizontal, X } from 'lucide-react'
+import Link from 'next/link'
+import { ChevronRight, X } from 'lucide-react'
 import {
   searchAnime,
   displayTitle,
@@ -19,10 +20,12 @@ import {
 } from '@/lib/anilist'
 import { isAnilistConnected } from '@/lib/auth/tokens'
 import { readSearchSession, writeSearchSession, consumePendingSearchPreset, mergeSearchFilters } from '@/lib/search/session'
+import { peekHomeRails } from '@/lib/anilist/homeCache'
+import { subscribeHomeSnapshot } from '@/lib/home/store'
 import { PageHeader, PosterCard, PosterGrid, SearchFiltersSheet } from '@/components/saizen'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SearchBar } from '@/app/app/search/SearchBar'
 
 function applyListMembership(
   media: AnimeMedia[],
@@ -97,6 +100,23 @@ export default function SearchPage() {
   const [anilistOn, setAnilistOn] = useState(boot.current.anilistOn)
   const [page, setPage] = useState(boot.current.page)
   const [hasNextPage, setHasNextPage] = useState(boot.current.hasNextPage)
+  const [popular, setPopular] = useState<AnimeMedia[]>([])
+  useEffect(() => {
+    if (!isActive) return
+    setPopular(peekHomeRails()?.trending ?? [])
+    return subscribeHomeSnapshot((snapshot) => setPopular(snapshot.trending))
+  }, [isActive])
+  const [submitted, setSubmitted] = useState(boot.current.results.length > 0 || boot.current.page > 1)
+  const [lastQuery, setLastQuery] = useState(boot.current.term.trim())
+  const editing = term.trim() !== lastQuery
+  const suggestions = useMemo(() => {
+    const query = term.trim().toLowerCase()
+    if (!editing || !query || countActiveSearchFilters(filters)) return []
+    return popular.filter(({ title }) =>
+      [title.romaji, title.english, title.native].some((name) => name?.toLowerCase().includes(query))
+    ).slice(0, 4)
+  }, [editing, term, filters, popular])
+  const requestId = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const activeCount = countActiveSearchFilters(filters)
@@ -165,8 +185,13 @@ export default function SearchPage() {
 
   const runSearch = useCallback(
     async (nextTerm: string, nextFilters: AnimeSearchFilters, pageNum = 1, append = false) => {
+      const current = ++requestId.current
       const q = nextTerm.trim()
       const hasFilters = countActiveSearchFilters(nextFilters) > 0
+      setSubmitted(Boolean(q || hasFilters))
+      setLastQuery(q)
+      setLoadingMore(append)
+      setLoading(!append && Boolean(q || hasFilters))
       if (!q && !hasFilters) {
         setResults([])
         setHasNextPage(false)
@@ -175,8 +200,6 @@ export default function SearchPage() {
         return
       }
 
-      if (append) setLoadingMore(true)
-      else setLoading(true)
       setError('')
       try {
         const out = await searchAnime(q, pageNum, {
@@ -188,16 +211,23 @@ export default function SearchPage() {
           status: nextFilters.status,
           sort: nextFilters.sort
         })
+        if (current !== requestId.current) return
         const filtered = applyListMembership(out.media, nextFilters.listMembership)
         setResults((prev) => (append ? [...prev, ...filtered] : filtered))
         setHasNextPage(out.hasNextPage)
         setPage(out.currentPage)
       } catch (err) {
+        if (current !== requestId.current) return
         setError(err instanceof Error ? err.message : String(err))
-        if (!append) setResults([])
+        if (!append) {
+          setResults([])
+          setHasNextPage(false)
+        }
       } finally {
-        setLoading(false)
-        setLoadingMore(false)
+        if (current === requestId.current) {
+          setLoading(false)
+          setLoadingMore(false)
+        }
       }
     },
     [includeAdult]
@@ -227,12 +257,6 @@ export default function SearchPage() {
     void runSearch(nextTerm, nextFilters, 1, false)
   }, [isActive, runSearch])
 
-  async function onSubmit(e?: React.FormEvent) {
-    e?.preventDefault()
-    inputRef.current?.blur()
-    await runSearch(term, filters, 1, false)
-  }
-
   function onApplyFilters(next: AnimeSearchFilters) {
     setFilters(next)
     inputRef.current?.blur()
@@ -259,43 +283,27 @@ export default function SearchPage() {
 
   return (
     <>
-      <PageHeader
-        title="Search"
-        description="Find anime by romaji, English, or native title — then narrow with filters."
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="relative mt-0.5 shrink-0 gap-1.5"
-            onClick={() => setSheetOpen(true)}
-            aria-label="Open filters"
-          >
-            <SlidersHorizontal className="size-3.5" />
-            Filters
-            {activeCount > 0 ? (
-              <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-                {activeCount}
-              </span>
-            ) : null}
-          </Button>
-        }
+      <PageHeader title="Search" />
+      <SearchBar
+        inputRef={inputRef}
+        term={term}
+        loading={!editing && (loading || loadingMore)}
+        count={activeCount}
+        onChange={setTerm}
+        onClear={() => {
+          setTerm('')
+          void runSearch('', filters)
+          inputRef.current?.focus()
+        }}
+        onSubmit={() => {
+          inputRef.current?.blur()
+          void runSearch(term, filters)
+        }}
+        onFilters={() => {
+          inputRef.current?.blur()
+          setSheetOpen(true)
+        }}
       />
-
-      <form className="flex gap-2.5" onSubmit={(e) => void onSubmit(e)}>
-        <Input
-          ref={inputRef}
-          className="min-h-11"
-          placeholder="Romaji / English / Japanese title"
-          value={term}
-          enterKeyHint="search"
-          autoFocus={false}
-          onChange={(e) => setTerm(e.target.value)}
-        />
-        <Button type="submit" size="lg" className="min-h-11 px-5" disabled={loading}>
-          {loading ? '…' : 'Search'}
-        </Button>
-      </form>
 
       {chips.length > 0 ? (
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -304,12 +312,12 @@ export default function SearchPage() {
               key={c.key}
               type="button"
               onClick={() => onRemoveChip(c.key)}
-              className="outline-none"
+              className="min-h-10"
               aria-label={`Remove filter ${c.label}`}
             >
               <Badge
                 variant="outline"
-                className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground"
+                className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-foreground"
               >
                 {c.label}
                 <X className="size-3 opacity-70" />
@@ -327,30 +335,104 @@ export default function SearchPage() {
       ) : null}
 
       <div ref={resultsRef}>
-        {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
-
-        {!loading && results.length === 0 && (term.trim() || activeCount > 0) ? (
-          <p className="mt-6 text-sm text-muted-foreground">No results for these filters.</p>
+        {!editing && error ? (
+          <div role="alert" className="mt-4 text-sm">
+            <p className="text-destructive">{error}</p>
+            <button className="min-h-11 text-primary" onClick={() => void runSearch(term, filters)}>Try again</button>
+          </div>
+        ) : null}
+        {!editing && loading ? <p role="status" className="text-meta mt-5">Searching…</p> : null}
+        {!loading && !error && !results.length && submitted && term.trim() === lastQuery ? (
+          <div className="mt-6">
+            <h2 role="status" className="text-section">No matches{hasNextPage ? ' on this page' : ''}</h2>
+            <p className="text-meta mt-2">{hasNextPage ? 'Try the next page.' : 'Check the spelling or try another title.'}</p>
+            <button className="min-h-11 text-sm text-primary" onClick={() => {
+              inputRef.current?.focus()
+              inputRef.current?.select()
+            }}>Edit search</button>
+          </div>
+        ) : null}
+        {editing && (
+          <div className="mt-3">
+            <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm text-primary"
+              onClick={() => {
+                inputRef.current?.blur()
+                void runSearch(term, filters)
+              }}>
+              <span className="truncate">{term.trim() ? `Search for “${term.trim()}”` : 'Clear title'}</span>
+              <ChevronRight className="size-4 shrink-0" />
+            </button>
+            {suggestions.length > 0 && <h2 className="text-section mt-4">From trending</h2>}
+            {suggestions.map((media) => (
+              <Link key={media.id} href={`/app/anime/?id=${media.id}`} scroll={false} onClick={openAnime}
+                className="flex min-h-14 items-center gap-3 border-b border-border/60 py-2 text-sm">
+                {media.coverImage?.large && <img alt="" className="h-14 w-10 rounded-md object-cover" src={media.coverImage.large} />}
+                <span className="line-clamp-2 flex-1">{displayTitle(media)}</span>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </Link>
+            ))}
+          </div>
+        )}
+        {!editing && !loading && results.length > 0 ? (
+          <>
+            <h2 className="text-section mt-5 mb-2">Results</h2>
+            <ul className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+              {results.map((media) => (
+                <li key={media.id} className="border-b border-border/60">
+                  <Link href={`/app/anime/?id=${media.id}`} onClick={openAnime} scroll={false}
+                    className="flex min-h-16 items-center gap-3 py-2 active:opacity-70">
+                    {media.coverImage?.large ? (
+                      <img loading="lazy" className="h-14 w-10 shrink-0 rounded-md object-cover" src={media.coverImage.large} alt="" />
+                    ) : null}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="line-clamp-2 font-sans text-[0.9375rem] font-semibold leading-snug">{displayTitle(media)}</h3>
+                      {media.title.english && media.title.english !== displayTitle(media) && (
+                        <p className="text-meta truncate">{media.title.english}</p>
+                      )}
+                      <p className="text-meta mt-1">
+                        {[media.format, media.seasonYear, media.episodes ? `${media.episodes} eps` : null,
+                          media.averageScore ? `${media.averageScore}%` : null].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {!editing && !loading && !submitted && !results.length ? (
+          <>
+            <h2 className="text-section mt-6 mb-3">Explore by genre</h2>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {['Fantasy', 'Action', 'Drama', 'Comedy'].map((genre) => {
+                const pick = popular.find((m) => m.genres?.includes(genre) && (m.bannerImage || m.coverImage?.large))
+                const art = pick?.bannerImage || pick?.coverImage?.large
+                return (
+                  <button key={genre} type="button" className="relative isolate flex h-16 items-end overflow-hidden rounded-xl bg-muted p-3 text-sm font-semibold text-white"
+                    onClick={() => onApplyFilters({ ...filters, genres: [genre] })}>
+                    {art ? <img alt="" className="absolute inset-0 -z-10 size-full object-cover opacity-45" src={art} /> : null}
+                    {genre}
+                  </button>
+                )
+              })}
+            </div>
+            {popular.length ? (
+              <>
+                <h2 className="text-section mt-6 mb-3">Trending now</h2>
+                <PosterGrid>
+                  {popular.slice(0, 12).map((media) => (
+                    <PosterCard key={media.id} size="sm" className="w-full min-w-0"
+                      href={`/app/anime/?id=${media.id}`} image={media.coverImage?.large}
+                      title={displayTitle(media)} onNavigate={openAnime} />
+                  ))}
+                </PosterGrid>
+              </>
+            ) : null}
+          </>
         ) : null}
 
-        <PosterGrid className="mt-6">
-          {results.map((media) => (
-            <PosterCard
-              key={media.id}
-              size="sm"
-              className="w-full min-w-0"
-              href={`/app/anime/?id=${media.id}`}
-              image={media.coverImage?.large}
-              title={displayTitle(media)}
-              score={media.averageScore}
-              format={media.format}
-              year={media.seasonYear}
-              onNavigate={openAnime}
-            />
-          ))}
-        </PosterGrid>
-
-        {hasNextPage ? (
+        {!loading && hasNextPage && term.trim() === lastQuery ? (
           <div className="mt-6 flex justify-center">
             <Button
               type="button"

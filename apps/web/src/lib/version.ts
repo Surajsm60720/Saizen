@@ -1,5 +1,5 @@
 /** App marketing version — keep in sync with iOS MARKETING_VERSION. */
-export const APP_VERSION = '1.4.7'
+export const APP_VERSION = '1.5.0'
 export const APP_VERSION_LABEL = `v${APP_VERSION}`
 
 export type ChangelogEntry = {
@@ -10,6 +10,17 @@ export type ChangelogEntry = {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.0',
+    date: '2026-12-26',
+    title: 'A redesigned Saizen',
+    highlights: [
+      'Open sources for your next episode directly from Home.',
+      'Find shows with search suggestions, filters and a schedule that puts upcoming episodes first.',
+      'Switch between About, Relations and Episodes on title pages.',
+      'Use the updated player controls and see active downloads first.'
+    ]
+  },
   {
     version: '1.4.7',
     date: '2026-09-24',

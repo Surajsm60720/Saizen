@@ -6,11 +6,11 @@ import { useSearchParams } from 'next/navigation'
 import {
   displayTitle,
   fetchStaff,
-  stripHtml,
   type AniStaff
 } from '@/lib/anilist'
 import { PageHeader, PersonRail, PosterCard, PosterRail } from '@/components/saizen'
 import type { PersonRailItem } from '@/components/saizen'
+import { ProfileSummary } from '@/app/app/character/ProfileSummary'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ChevronLeft } from 'lucide-react'
 
@@ -88,8 +88,8 @@ function StaffDetail() {
     return (
       <div className="space-y-4">
         <Skeleton className="h-4 w-24" />
-        <div className="flex gap-4">
-          <Skeleton className="h-44 w-[7.25rem] rounded-xl" />
+        <div className="flex items-center gap-4">
+          <Skeleton className="h-36 w-[6.5rem] rounded-xl" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-8 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
@@ -102,7 +102,7 @@ function StaffDetail() {
   if (error || !staff) {
     return (
       <div className="space-y-3">
-        <Link href={backHref} className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+        <Link href={backHref} className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
           <ChevronLeft className="size-4" />
           Back
         </Link>
@@ -124,17 +124,22 @@ function StaffDetail() {
   if (staff.favourites) meta.push(`${staff.favourites.toLocaleString()} favourites`)
 
   return (
-    <div className="space-y-6">
+    <div className="relative isolate space-y-5">
+      {staff.image?.large ? (
+        <div aria-hidden className="pointer-events-none absolute -inset-x-4 -top-6 -z-10 h-60 overflow-hidden [mask-image:linear-gradient(black,transparent)]">
+          <img src={staff.image?.large} alt="" className="size-full scale-110 object-cover opacity-30 blur-xl" />
+        </div>
+      ) : null}
       <Link
         href={backHref}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
         {from > 0 ? 'Back to anime' : 'Home'}
       </Link>
 
-      <div className="flex gap-4">
-        <div className="h-44 w-[7.25rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
+      <div className="flex items-center gap-4">
+        <div className="h-36 w-[6.5rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
           {staff.image?.large ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={staff.image.large} alt="" className="size-full object-cover" />
@@ -151,20 +156,12 @@ function StaffDetail() {
         </div>
       </div>
 
-      {stripHtml(staff.description) ? (
-        <section className="space-y-2">
-          <h2 className="text-section text-[1.25rem]">About</h2>
-          <p className="text-sm leading-relaxed text-foreground/85 whitespace-pre-wrap">
-            {stripHtml(staff.description)}
-          </p>
-        </section>
-      ) : null}
-
       <PersonRail
         title="Voice roles"
-        subtitle="Characters this person has voiced"
         people={voiced}
       />
+
+      <ProfileSummary key={id} description={staff.description} />
 
       {crewMedia.length ? (
         <PosterRail title="Staff credits" dense>
@@ -172,7 +169,7 @@ function StaffDetail() {
             const kind = (m as { type?: string | null }).type
             const href =
               kind === 'MANGA'
-                ? `https://anilist.co/manga/${mid}`
+                ? `/app/manga/?id=${mid}&from=${from}`
                 : `/app/anime/?id=${mid}`
             return (
               <PosterCard

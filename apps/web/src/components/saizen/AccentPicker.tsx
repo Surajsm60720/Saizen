@@ -86,30 +86,15 @@ export function AccentPicker({
   const knob = wheelPoint(value.hue, value.saturation, 168)
 
   return (
-    <div className="space-y-3.5 px-3.5 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm font-medium">Accent</div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Preset, wheel, hex, then tune on deep black.
-          </p>
-        </div>
-        <span
-          className="size-8 shrink-0 rounded-md ring-1 ring-border"
-          style={{ background: hex }}
-          title={hex}
-          aria-hidden
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-1.5">
+    <div>
+      <div className="grid grid-cols-4 justify-between gap-y-1 min-[384px]:grid-cols-8">
         {ACCENT_SWATCHES.map((swatch) => {
-          const base = appearanceFromHex(swatch.hex, 50, value.glass, value.frosted)
+          const base = appearanceFromHex(swatch.hex, value.contrast, value.glass, value.frosted)
           const active =
             !!base &&
-            Math.abs(base.hue - value.hue) < 10 &&
-            Math.abs(base.saturation - value.saturation) < 14 &&
-            Math.abs(base.brightness - value.brightness) < 14
+            Math.abs(base.hue - value.hue) < 2 &&
+            Math.abs(base.saturation - value.saturation) < 2 &&
+            Math.abs(base.brightness - value.brightness) < 2
           return (
             <button
               key={swatch.id}
@@ -121,13 +106,13 @@ export function AccentPicker({
                   onChange(next)
                 }
               }}
-              className="flex size-8 items-center justify-center rounded-full transition-transform active:scale-90 motion-reduce:active:scale-100"
+              className="flex h-11 w-full items-center justify-center rounded-full transition-transform active:scale-90 motion-reduce:active:scale-100"
               aria-pressed={active}
               aria-label={swatch.label}
             >
               <span
                 className={cn(
-                  'size-6 rounded-full ring-2 ring-offset-2 ring-offset-card',
+                  'size-7 rounded-full ring-2 ring-offset-2 ring-offset-background',
                   active ? 'ring-primary' : 'ring-transparent'
                 )}
                 style={{ background: swatch.hex }}
@@ -137,101 +122,113 @@ export function AccentPicker({
         })}
       </div>
 
-      <div className="flex justify-center pt-0.5">
-        <div
-          ref={wheelRef}
-          role="slider"
-          aria-label="Accent color wheel"
-          aria-valuemin={0}
-          aria-valuemax={360}
-          aria-valuenow={Math.round(value.hue)}
-          tabIndex={0}
-          onPointerDown={onWheelPointerDown}
-          onPointerMove={onWheelPointerMove}
-          className="relative size-[168px] touch-none rounded-full shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
-          style={{
-            background: `
-              radial-gradient(circle closest-side, #ffffff 0%, transparent 72%),
-              conic-gradient(from -90deg,
-                hsl(0 100% 50%),
-                hsl(60 100% 50%),
-                hsl(120 100% 50%),
-                hsl(180 100% 50%),
-                hsl(240 100% 50%),
-                hsl(300 100% 50%),
-                hsl(360 100% 50%)
-              )
-            `
-          }}
-        >
-          <span
-            className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
-            style={{ left: knob.x, top: knob.y, background: hex }}
-          />
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="accent-hex" className="text-sm font-medium">
-          Hex
-        </label>
-        <div className="mt-1.5 flex items-center gap-2">
-          <input
-            id="accent-hex"
-            type="text"
-            inputMode="text"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={hexDraft}
-            onChange={(e) => {
-              setHexDraft(e.target.value)
-              setHexInvalid(false)
-            }}
-            onBlur={commitHex}
+      <details className="mt-2 space-y-3 border-t border-border/60">
+        <summary className="cursor-pointer py-3 text-[15px]">
+          Custom color
+          <span className="float-right text-meta">{hex}</span>
+        </summary>
+        <div className="flex justify-center pt-0.5">
+          <div
+            ref={wheelRef}
+            role="slider"
+            aria-label="Accent color wheel"
+            aria-valuemin={0}
+            aria-valuemax={360}
+            aria-valuenow={Math.round(value.hue)}
+            tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                ;(e.target as HTMLInputElement).blur()
-              }
+              if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
+              e.preventDefault()
+              const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1
+              onChange({ hue: (value.hue + step + 360) % 360 })
             }}
-            className={cn(
-              'h-11 w-full rounded-lg border bg-background px-3 font-mono text-base tracking-wide outline-none',
-              'focus-visible:ring-2 focus-visible:ring-ring',
-              hexInvalid ? 'border-destructive/70 text-destructive' : 'border-border'
-            )}
-            placeholder="#e8c478"
-            aria-invalid={hexInvalid}
-          />
-          <span
-            className="size-9 shrink-0 rounded-lg ring-1 ring-border"
-            style={{ background: normalizeHex(hexDraft) ?? hex }}
-            aria-hidden
-          />
+            onPointerDown={onWheelPointerDown}
+            onPointerMove={onWheelPointerMove}
+            className="relative size-[168px] touch-none rounded-full shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+            style={{
+              background: `
+                radial-gradient(circle closest-side, #ffffff 0%, transparent 72%),
+                conic-gradient(from 0deg,
+                  hsl(0 100% 50%),
+                  hsl(60 100% 50%),
+                  hsl(120 100% 50%),
+                  hsl(180 100% 50%),
+                  hsl(240 100% 50%),
+                  hsl(300 100% 50%),
+                  hsl(360 100% 50%)
+                )
+              `
+            }}
+          >
+            <span
+              className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+              style={{ left: knob.x, top: knob.y, background: hex }}
+            />
+          </div>
         </div>
-        {hexInvalid ? (
-          <p className="mt-1 text-xs text-destructive">Enter a valid hex like #e8c478</p>
-        ) : null}
-      </div>
 
-      <SliderRow
-        label="Saturation"
-        value={value.saturation}
-        hex={hex}
-        onChange={(saturation) => onChange({ saturation })}
-      />
-      <SliderRow
-        label="Brightness"
-        value={value.brightness}
-        hex={hex}
-        onChange={(brightness) => onChange({ brightness })}
-      />
-      <SliderRow
-        label="Contrast"
-        value={value.contrast}
-        hex={hex}
-        onChange={(contrast) => onChange({ contrast })}
-      />
+        <div>
+          <label htmlFor="accent-hex" className="text-sm font-medium">
+            Hex
+          </label>
+          <div className="mt-1.5 flex items-center gap-2">
+            <input
+              id="accent-hex"
+              type="text"
+              inputMode="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={hexDraft}
+              onChange={(e) => {
+                setHexDraft(e.target.value)
+                setHexInvalid(false)
+              }}
+              onBlur={commitHex}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  ;(e.target as HTMLInputElement).blur()
+                }
+              }}
+              className={cn(
+                'h-11 w-full rounded-lg border bg-background px-3 font-mono text-base tracking-wide outline-none',
+                'focus-visible:ring-2 focus-visible:ring-ring',
+                hexInvalid ? 'border-destructive/70 text-destructive' : 'border-border'
+              )}
+              placeholder="#e8c478"
+              aria-invalid={hexInvalid}
+            />
+            <span
+              className="size-9 shrink-0 rounded-lg ring-1 ring-border"
+              style={{ background: normalizeHex(hexDraft) ?? hex }}
+              aria-hidden
+            />
+          </div>
+          {hexInvalid ? (
+            <p className="mt-1 text-xs text-destructive">Enter a valid hex like #e8c478</p>
+          ) : null}
+        </div>
+
+        <SliderRow
+          label="Saturation"
+          value={value.saturation}
+          hex={hex}
+          onChange={(saturation) => onChange({ saturation })}
+        />
+        <SliderRow
+          label="Brightness"
+          value={value.brightness}
+          hex={hex}
+          onChange={(brightness) => onChange({ brightness })}
+        />
+        <SliderRow
+          label="Contrast"
+          value={value.contrast}
+          hex={hex}
+          onChange={(contrast) => onChange({ contrast })}
+        />
+      </details>
     </div>
   )
 }
@@ -253,7 +250,7 @@ function SliderRow({
         <span className="text-sm font-medium">{label}</span>
         <span className="text-xs tabular-nums text-muted-foreground">{Math.round(value)}</span>
       </div>
-      <div className="relative mt-2 h-6">
+      <div className="relative h-11 focus-within:ring-1 focus-within:ring-ring">
         <div className="pointer-events-none absolute top-1/2 inset-x-0 h-1 -translate-y-1/2 rounded-full bg-white/12" />
         <div
           className="pointer-events-none absolute top-1/2 left-0 h-1 -translate-y-1/2 rounded-full"

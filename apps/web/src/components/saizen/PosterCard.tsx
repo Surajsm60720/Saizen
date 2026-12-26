@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { Star } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
@@ -52,22 +51,21 @@ export function PosterCard({
         onNavigate?.()
       }}
       className={cn(
-        'group relative block shrink-0 overflow-hidden rounded-xl',
-        'bg-card ring-1 ring-white/8',
+        'group relative block min-w-0 shrink-0 snap-start rounded-lg',
         'saizen-press',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-        size === 'lg' && 'w-[9rem] sm:w-[10.25rem]',
-        size === 'md' && 'w-[7.75rem] sm:w-[8.75rem]',
+        size === 'lg' && 'w-[7rem] sm:w-[10.25rem]',
+        size === 'md' && 'w-[6.5rem] sm:w-[8.75rem]',
         size === 'sm' && 'w-[6.5rem]',
         className
       )}
     >
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-900">
+      <div className="relative aspect-[5/7] w-full overflow-hidden rounded-[10px] bg-zinc-900">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={image}
-            alt={title}
+            alt=""
             loading="lazy"
             className="size-full object-cover"
           />
@@ -77,27 +75,13 @@ export function PosterCard({
           </div>
         )}
 
-        {/* Legibility wash only — art leads */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
-
-        {score != null ? (
-          <div className="absolute top-2 left-2 flex items-center gap-0.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary">
-            <Star className="size-2.5 fill-current" />
-            {score}%
-          </div>
-        ) : null}
-
-        <div className="absolute inset-x-0 bottom-0 p-2 sm:p-2.5">
-          <strong className="text-section block truncate text-[0.8125rem] text-white">
-            {label}
-          </strong>
-          {meta ? (
-            <span className="mt-0.5 block truncate text-[0.65rem] text-white/65">
-              {meta}
-            </span>
-          ) : null}
-        </div>
       </div>
+      <strong className="mt-1.5 block truncate text-sm leading-tight text-foreground">{label}</strong>
+      {(meta || score != null) && (
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          {[meta, score != null ? `${score}%` : null].filter(Boolean).join(' · ')}
+        </span>
+      )}
     </Link>
   )
 }

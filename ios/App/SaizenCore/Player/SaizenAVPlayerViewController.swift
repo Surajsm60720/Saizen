@@ -16,7 +16,6 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private let dimBottom = GradientFadeView(topHeavy: false)
 
   private let closeButton = UIButton(type: .system)
-  private let serverLabel = UILabel()
 
   private let playPauseButton = UIButton(type: .system)
   private let skipBack10Button = UIButton(type: .system)
@@ -67,7 +66,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
   private var aspectFill = false
 
-  private let glassFill = UIColor.white.withAlphaComponent(0.14)
+  private let glassFill = UIColor.black.withAlphaComponent(0.48)
   private let glassStroke = UIColor.white.withAlphaComponent(0.18)
 
   private let subtitleURL: URL?
@@ -211,19 +210,11 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
       dimBottom.heightAnchor.constraint(equalTo: chrome.heightAnchor, multiplier: 0.42)
     ])
 
-    styleGlassCircle(closeButton, size: 34)
-    closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: symbolConfig(12, .semibold)), for: .normal)
+    styleGlassCircle(closeButton, size: 44)
+    closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: symbolConfig(14, .semibold)), for: .normal)
     closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
     closeButton.accessibilityLabel = "Close"
     chrome.addSubview(closeButton)
-
-    let source = playbackContext.options.sourceLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    serverLabel.text = source.isEmpty ? "Server 1" : source
-    serverLabel.textColor = .white.withAlphaComponent(0.92)
-    serverLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-    serverLabel.textAlignment = .center
-    serverLabel.translatesAutoresizingMaskIntoConstraints = false
-    chrome.addSubview(serverLabel)
 
     styleGlassCircle(skipBack10Button, size: 46)
     skipBack10Button.setImage(
@@ -259,38 +250,52 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     chrome.addSubview(centerTransport)
 
     let ep = playbackContext.episode
-    episodeLabel.text = ep > 0 ? "EP\(ep)" : "Episode"
-    episodeLabel.textColor = .white.withAlphaComponent(0.55)
-    episodeLabel.font = .systemFont(ofSize: 12, weight: .medium)
-    episodeLabel.translatesAutoresizingMaskIntoConstraints = false
-
-    showTitleLabel.text = titleText ?? "Saizen"
+    let suffix = " · Ep \(ep)"
+    let title = titleText ?? "Saizen"
+    showTitleLabel.text = title.hasSuffix(suffix) ? String(title.dropLast(suffix.count)) : title
     showTitleLabel.textColor = .white
     showTitleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
     showTitleLabel.lineBreakMode = .byTruncatingTail
-    showTitleLabel.translatesAutoresizingMaskIntoConstraints = false
-    chrome.addSubview(episodeLabel)
-    chrome.addSubview(showTitleLabel)
+    let metadata = [
+      ep > 0 ? "Episode \(ep)" : nil,
+      playbackContext.options.sourceLabel,
+      playbackContext.options.resolution
+    ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    episodeLabel.text = metadata.joined(separator: " · ")
+    episodeLabel.isHidden = metadata.isEmpty
+    episodeLabel.textColor = .white.withAlphaComponent(0.82)
+    episodeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+    episodeLabel.lineBreakMode = .byTruncatingTail
+
+    let heading = UIStackView(arrangedSubviews: [showTitleLabel, episodeLabel])
+    heading.axis = .vertical
+    heading.spacing = 2
+    heading.translatesAutoresizingMaskIntoConstraints = false
+    chrome.addSubview(heading)
 
     skipSegmentButton.translatesAutoresizingMaskIntoConstraints = false
+    skipSegmentButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     skipSegmentButton.isHidden = true
     skipSegmentButton.addTarget(self, action: #selector(skipSegmentTapped), for: .touchUpInside)
     applySkipButtonStyle(seconds: nil, title: "Skip Opening")
     chrome.addSubview(skipSegmentButton)
 
-    speedButton.setTitle("1x", for: .normal)
+    speedButton.accessibilityLabel = "Playback speed"
+    speedButton.accessibilityValue = "1×"
+    speedButton.setTitle("1×", for: .normal)
     speedButton.setTitleColor(.white, for: .normal)
     speedButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
     speedButton.titleLabel?.textAlignment = .center
     speedButton.contentHorizontalAlignment = .center
     speedButton.addTarget(self, action: #selector(speedTapped), for: .touchUpInside)
     speedButton.translatesAutoresizingMaskIntoConstraints = false
-    speedButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
-    speedButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    speedButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+    speedButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
 
     styleTrayIcon(aspectButton, "arrow.up.left.and.arrow.down.right", #selector(aspectTapped))
     styleTrayIcon(captionsButton, "captions.bubble", #selector(captionsTapped))
-    captionsButton.accessibilityLabel = "Subtitles"
+    aspectButton.accessibilityLabel = "Fill screen"
+    captionsButton.accessibilityLabel = "Captions"
     captionsButton.isHidden = true
     styleTrayIcon(nextEpisodeButton, "forward.end.fill", #selector(nextEpisodeTapped))
     nextEpisodeButton.isHidden = !playbackContext.options.hasNextEpisode
@@ -298,14 +303,14 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
 
     actionsTray.axis = .horizontal
     actionsTray.alignment = .center
-    actionsTray.spacing = 12
+    actionsTray.spacing = 0
     actionsTray.translatesAutoresizingMaskIntoConstraints = false
     actionsTray.isLayoutMarginsRelativeArrangement = true
-    actionsTray.layoutMargins = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+    actionsTray.layoutMargins = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
     applyGlassTray(actionsTray, corner: 18)
-    actionsTray.addArrangedSubview(aspectButton)
     actionsTray.addArrangedSubview(speedButton)
     actionsTray.addArrangedSubview(captionsButton)
+    actionsTray.addArrangedSubview(aspectButton)
     actionsTray.addArrangedSubview(nextEpisodeButton)
     chrome.addSubview(actionsTray)
 
@@ -317,7 +322,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     durationLabel.text = "0:00"
     durationLabel.textAlignment = .right
     scrubber.translatesAutoresizingMaskIntoConstraints = false
-    scrubber.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    scrubber.heightAnchor.constraint(equalToConstant: 44).isActive = true
     scrubber.onSeek = { [weak self] t in self?.seek(to: t) }
     scrubber.onDragStart = { [weak self] in
       self?.isSeeking = true
@@ -374,10 +379,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
       topSafe,
       closeButton.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
 
-      serverLabel.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
-      serverLabel.centerXAnchor.constraint(equalTo: chrome.centerXAnchor),
-      serverLabel.leadingAnchor.constraint(greaterThanOrEqualTo: closeButton.trailingAnchor, constant: 10),
-      serverLabel.trailingAnchor.constraint(lessThanOrEqualTo: guide.trailingAnchor, constant: -12),
+      heading.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+      heading.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 10),
+      heading.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
 
       centerTransport.centerXAnchor.constraint(equalTo: chrome.centerXAnchor),
       centerTransport.centerYAnchor.constraint(equalTo: chrome.centerYAnchor, constant: -6),
@@ -391,21 +395,13 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
       durationLabel.trailingAnchor.constraint(equalTo: scrubber.trailingAnchor),
       durationLabel.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
 
-      // Title + actions sit on the same baseline just above the scrubber.
+      // Keep both action groups below the caption baseline.
       actionsTray.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -14),
       actionsTray.bottomAnchor.constraint(equalTo: scrubber.topAnchor, constant: -6),
 
-      showTitleLabel.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
-      showTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: actionsTray.leadingAnchor, constant: -10),
-      showTitleLabel.bottomAnchor.constraint(equalTo: scrubber.topAnchor, constant: -8),
-      episodeLabel.leadingAnchor.constraint(equalTo: showTitleLabel.leadingAnchor),
-      episodeLabel.bottomAnchor.constraint(equalTo: showTitleLabel.topAnchor, constant: -1),
-      episodeLabel.trailingAnchor.constraint(lessThanOrEqualTo: showTitleLabel.trailingAnchor),
-
-      // Skip OP/ED — bottom-trailing, above the actions tray.
-      skipSegmentButton.trailingAnchor.constraint(equalTo: actionsTray.trailingAnchor),
-      skipSegmentButton.bottomAnchor.constraint(equalTo: actionsTray.topAnchor, constant: -6),
-      skipSegmentButton.leadingAnchor.constraint(greaterThanOrEqualTo: chrome.centerXAnchor, constant: 8),
+      skipSegmentButton.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 14),
+      skipSegmentButton.centerYAnchor.constraint(equalTo: actionsTray.centerYAnchor),
+      skipSegmentButton.trailingAnchor.constraint(lessThanOrEqualTo: actionsTray.leadingAnchor, constant: -6),
 
       bufferingLabel.centerXAnchor.constraint(equalTo: chrome.centerXAnchor),
       bufferingLabel.bottomAnchor.constraint(equalTo: centerTransport.topAnchor, constant: -12),
@@ -468,8 +464,11 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     button.contentVerticalAlignment = .center
     button.addTarget(self, action: action, for: .touchUpInside)
     button.translatesAutoresizingMaskIntoConstraints = false
-    button.widthAnchor.constraint(equalToConstant: 28).isActive = true
-    button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    // UIStackView collapses hidden actions to zero width.
+    let width = button.widthAnchor.constraint(equalToConstant: 44)
+    width.priority = .defaultHigh
+    width.isActive = true
+    button.heightAnchor.constraint(equalToConstant: 44).isActive = true
   }
 
   private func symbolConfig(_ point: CGFloat, _ weight: UIImage.SymbolWeight) -> UIImage.SymbolConfiguration {
@@ -767,6 +766,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
 
   @objc private func aspectTapped() {
     aspectFill.toggle()
+    aspectButton.accessibilityLabel = aspectFill ? "Fit to screen" : "Fill screen"
     playerView.playerLayer.videoGravity = aspectFill ? .resizeAspectFill : .resizeAspect
     let name = aspectFill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
     aspectButton.setImage(UIImage(systemName: name, withConfiguration: symbolConfig(14, .medium)), for: .normal)
@@ -812,7 +812,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   @objc private func speedTapped() {
     let sheet = UIAlertController(title: "Playback speed", message: nil, preferredStyle: .actionSheet)
     for (i, rate) in rates.enumerated() {
-      let label = rate == 1.0 ? "1x" : String(format: "%gx", rate)
+      let label = String(format: "%g×", rate)
       let mark = i == rateIndex ? " ✓" : ""
       sheet.addAction(UIAlertAction(title: label + mark, style: .default) { [weak self] _ in
         guard let self else { return }
@@ -823,6 +823,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
           self.player.rate = rate
         }
         self.speedButton.setTitle(label, for: .normal)
+        self.speedButton.accessibilityValue = label
       })
     }
     sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -837,7 +838,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   @objc private func captionsTapped() {
     let items = captionMenuItems()
     guard items.count > 1 else { return }
-    let sheet = UIAlertController(title: "Subtitles", message: nil, preferredStyle: .actionSheet)
+    let sheet = UIAlertController(title: "Captions", message: nil, preferredStyle: .actionSheet)
     for item in items {
       let mark = item.kind == selectedCaptionKind ? " ✓" : ""
       sheet.addAction(UIAlertAction(title: item.title + mark, style: .default) { [weak self] _ in
@@ -891,7 +892,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     seekFlashLeading?.isActive = left
     seekFlashTrailing?.isActive = !left
     let work = DispatchWorkItem { [weak self] in
-      UIView.animate(withDuration: 0.2) {
+      UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) {
         self?.seekFlashLabel.alpha = 0
       } completion: { _ in
         self?.seekFlashLabel.isHidden = true
@@ -915,7 +916,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     hideChromeWorkItem?.cancel()
     chromeVisible = true
     chrome.isHidden = false
-    UIView.animate(withDuration: 0.2) {
+    UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.2) {
       self.chrome.alpha = 1
       self.updateSubtitleAnchor(chromeVisible: true)
       self.view.layoutIfNeeded()
@@ -928,7 +929,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private func hideChrome() {
     hideChromeWorkItem?.cancel()
     chromeVisible = false
-    UIView.animate(withDuration: 0.25) {
+    UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25) {
       self.chrome.alpha = 0
       self.updateSubtitleAnchor(chromeVisible: false)
       self.view.layoutIfNeeded()
@@ -938,7 +939,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private func scheduleHideChrome() {
     hideChromeWorkItem?.cancel()
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.player.rate > 0, !self.userPaused else { return }
+      guard let self, self.player.rate > 0, !self.userPaused, !UIAccessibility.isVoiceOverRunning else { return }
       self.hideChrome()
     }
     hideChromeWorkItem = work
@@ -1002,7 +1003,11 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   }
 
   private func refreshCaptionsButton() {
-    captionsButton.isHidden = captionMenuItems().count <= 1
+    let items = captionMenuItems()
+    captionsButton.isHidden = items.count <= 1
+    captionsButton.accessibilityValue = items.first { $0.kind == selectedCaptionKind }?.title
+    let symbol = selectedCaptionKind == .off ? "captions.bubble" : "captions.bubble.fill"
+    captionsButton.setImage(UIImage(systemName: symbol, withConfiguration: symbolConfig(16, .medium)), for: .normal)
   }
 
   private func updateSubtitleAnchor(chromeVisible: Bool) {

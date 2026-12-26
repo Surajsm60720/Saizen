@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { SkipTimes } from '@saizen/shared'
+import { CirclePlay } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { VideoPlayer } from './VideoPlayer'
 import { getWatchSettings } from '@/lib/watch/settings'
 import { dispatchPlayerAction } from '@/lib/watch/playerActions'
@@ -34,10 +36,14 @@ export default function PlayerPage() {
     try {
       const raw = sessionStorage.getItem('saizen:lastStream')
       if (!raw) {
-        setError('No stream queued. Play something from an anime page first.')
+        setError('Choose an episode to see available sources.')
         return
       }
       const data = JSON.parse(raw) as LastStream
+      if (!data?.url) {
+        setError('Choose an episode to see available sources.')
+        return
+      }
       const settings = getWatchSettings()
       setStream({
         ...data,
@@ -47,8 +53,8 @@ export default function PlayerPage() {
         tripleTapSeekSec: data.tripleTapSeekSec ?? settings.tripleTapSeekSec,
         autoplayNext: data.autoplayNext ?? settings.autoplayNext
       })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+    } catch {
+      setError('This stream is no longer available. Choose an episode to try again.')
     }
   }, [])
 
@@ -65,29 +71,24 @@ export default function PlayerPage() {
     router.replace(`/app/anime/?id=${stream.anilistId}`, { scroll: false })
   }
 
-  const heading = stream
-    ? stream.episode
-      ? `${stream.title} · Ep ${stream.episode}`
-      : stream.title
-    : 'Player'
-
   return (
-    <div className="-mx-4 min-h-[70vh] bg-background sm:-mx-5">
+    <div className="min-h-dvh bg-background">
       {error ? (
-        <div className="space-y-3 px-4 py-6 sm:px-5">
-          <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            onClick={() => router.replace('/')}
-          >
-            ← Home
-          </button>
+        <div className="mx-auto flex min-h-[85dvh] max-w-sm flex-col items-center justify-center gap-3 px-6 text-center">
+          <CirclePlay aria-hidden className="size-9 text-primary" />
+          <h1 className="text-page-title">Nothing queued</h1>
+          <p className="text-sm text-muted-foreground" role="status">{error}</p>
+          <Button className="mt-2 min-h-11 w-full" onClick={() => router.replace('/app/search/')}>
+            Find anime
+          </Button>
+          <Button variant="ghost" className="min-h-11" onClick={() => router.replace('/')}>
+            Return home
+          </Button>
         </div>
       ) : stream?.url ? (
         <VideoPlayer
           src={stream.url}
-          title={heading}
+          title={stream.title}
           anilistId={stream.anilistId || undefined}
           episode={stream.episode || undefined}
           idMal={stream.idMal}
@@ -108,6 +109,7 @@ export default function PlayerPage() {
               router.replace('/')
             }
           }}
+          onChangeSource={stream.anilistId ? () => goAnime('changeSource') : undefined}
           onNextEpisode={() => goAnime('nextEpisode')}
         />
       ) : null}

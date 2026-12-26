@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { Download, Play } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import type { AdultEpisode, StreamCandidate } from '@saizen/shared'
 import { AdultModeGate, AnimeHeader } from '@/components/saizen'
@@ -193,32 +194,25 @@ function AdultTitleInner() {
 
   return (
     <AdultModeGate>
-      <AnimeHeader
-        title={title}
-        cover={image || null}
-        banner={image || null}
-        status="Adult"
-        source={moduleId || null}
-        episodes={!loading && episodes.length > 0 ? episodes.length : null}
-        meta={moduleId || undefined}
-        continueEpisode={
-          firstPlayable ? episodeNumber(firstPlayable.ep, firstPlayable.index) : null
-        }
-        onContinueWatching={
-          firstPlayable
-            ? () => void playEpisode(firstPlayable.ep, firstPlayable.index)
-            : null
-        }
-      />
-
-      <div className="mt-2">
-        <Link
-          href="/app/adult/"
-          className="text-sm text-primary underline-offset-2 hover:underline"
-        >
-          ← Adult home
-        </Link>
-      </div>
+      <Link href="/app/adult/" className="inline-flex min-h-11 items-center pt-[var(--safe-top)] text-sm text-muted-foreground">
+        ← Adult home
+      </Link>
+      {image ? (
+        <AnimeHeader title={title} cover={image} banner={image} status="Adult"
+          source={moduleId || null} episodes={episodes.length || null} />
+      ) : (
+        <div className="mt-3">
+          <p className="text-meta">{moduleId}{episodes.length ? ` · ${episodes.length} episodes` : ''}</p>
+          <h1 className="text-page-title mt-2 [overflow-wrap:anywhere]">{title}</h1>
+        </div>
+      )}
+      {firstPlayable ? (
+        <Button className="mt-4 min-h-11 w-full" disabled={Boolean(busyEp)}
+          onClick={() => void playEpisode(firstPlayable.ep, firstPlayable.index)}>
+          <Play className="size-4 fill-current" />
+          Play episode {episodeNumber(firstPlayable.ep, firstPlayable.index)}
+        </Button>
+      ) : null}
 
       {!canLoad ? (
         <p className="mt-4 text-sm text-destructive">Missing moduleId or showUrl.</p>
@@ -227,38 +221,43 @@ function AdultTitleInner() {
       {loading ? <p className="mt-4 text-sm text-muted-foreground">Loading episodes…</p> : null}
 
       <section className="mt-6 space-y-3">
-        <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+        <h2 className="text-section">
           Episodes
         </h2>
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border/60">
           {episodes.map((ep, i) => {
             const url = episodeUrl(ep)
             return (
               <li
                 key={url ?? `${i}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border/50 px-3.5 py-2.5"
+                className="flex items-center justify-between gap-3 py-2"
               >
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium">{episodeLabel(ep, i)}</div>
-                  {typeof ep.title === 'string' && ep.number != null ? (
+                  {typeof ep.title === 'string' && ep.number != null && ep.title.trim() !== episodeLabel(ep, i) ? (
                     <div className="truncate text-xs text-muted-foreground">{ep.title}</div>
                   ) : null}
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
+                    className="size-11"
+                    aria-label={`Save ${episodeLabel(ep, i)}`}
                     disabled={!url || saveEp === url}
                     onClick={() => void saveEpisode(ep, i)}
                   >
-                    {saveEp === url ? '…' : 'Save'}
+                    {saveEp === url ? '…' : <Download className="size-4" />}
                   </Button>
                   <Button
                     size="sm"
-                    disabled={!url || busyEp === url}
+                    className="size-11"
+                    variant="secondary"
+                    aria-label={`Play ${episodeLabel(ep, i)}`}
+                    disabled={!url || Boolean(busyEp)}
                     onClick={() => void playEpisode(ep, i)}
                   >
-                    {busyEp === url ? '…' : 'Play'}
+                    {busyEp === url ? '…' : <Play className="size-4 fill-current" />}
                   </Button>
                 </div>
               </li>

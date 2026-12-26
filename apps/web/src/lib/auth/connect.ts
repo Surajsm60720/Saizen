@@ -41,17 +41,12 @@ export async function connectAnilist(): Promise<void> {
     throw new Error('AniList login requires the iOS app')
   }
 
-  const state = randomVerifier(16)
-  if (typeof sessionStorage === 'undefined') {
-    throw new Error('sessionStorage required for AniList OAuth state')
-  }
-  sessionStorage.setItem('saizen:anilist:state', state)
-
-  // Authorization Code — `?code=` works with saizen://; secret from AnilistSecret.local.swift / Keychain.
+  const state = randomVerifier(32)
+  // AniList returns the token in the callback fragment to the native session.
   const url =
     `https://anilist.co/api/v2/oauth/authorize` +
     `?client_id=${encodeURIComponent(anilistClientId)}` +
-    `&response_type=code` +
+    `&response_type=token` +
     `&state=${encodeURIComponent(state)}` +
     `&redirect_uri=${encodeURIComponent(ANILIST_REDIRECT_URI)}`
 
@@ -63,10 +58,7 @@ export async function connectAnilist(): Promise<void> {
     clientId: anilistClientId,
     redirectUri: ANILIST_REDIRECT_URI
   })
-  const expected = sessionStorage.getItem('saizen:anilist:state')
-  const returnedState = 'state' in res && typeof res.state === 'string' ? res.state : ''
-  sessionStorage.removeItem('saizen:anilist:state')
-  if (returnedState && expected && returnedState !== expected) {
+  if (!('state' in res) || res.state !== state) {
     throw new Error('AniList OAuth state mismatch')
   }
 

@@ -2,7 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { SlidersHorizontal, X } from 'lucide-react'
+import Link from 'next/link'
+import { ChevronRight, X } from 'lucide-react'
 import type { AdultSearchHit } from '@saizen/shared'
 import {
   AdultModeGate,
@@ -12,8 +13,7 @@ import {
   PosterGrid
 } from '@/components/saizen'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { SearchBar } from '@/app/app/search/SearchBar'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 import { getAdultPrimaryModuleId, isAdultModeOn, subscribeAdultMode } from '@/lib/privacy/adult'
@@ -53,7 +53,8 @@ function AdultSearchInner() {
   const [error, setError] = useState('')
   const [moduleId, setModuleId] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const didAutoSearch = useRef(false)
+  const [submitted, setSubmitted] = useState(false)
+  const requestId = useRef(0)
 
   const activeCount = countAdultSearchFilters(filters)
   const chips = useMemo(
@@ -95,7 +96,12 @@ function AdultSearchInner() {
 
   const runSearch = useCallback(
     async (nextTerm: string, nextFilters: AdultSearchFilters) => {
+      const current = ++requestId.current
       const query = buildAdultSearchQuery(nextTerm, nextFilters)
+      setSubmitted(Boolean(query))
+      setResults([])
+      setError('')
+      setLoading(false)
       if (!query) {
         setResults([])
         return
@@ -105,16 +111,13 @@ function AdultSearchInner() {
         setError('Pick a primary NSFW module in Adult settings')
         return
       }
-      const native = getNative()
-      if (!native.searchAdult) {
-        setError('Adult search requires the iOS app')
-        return
-      }
       setLoading(true)
-      setError('')
       setModuleId(id)
       try {
         await whenBridgeReady()
+        if (current !== requestId.current || !isAdultModeOn()) return
+        const native = getNative()
+        if (!native.searchAdult) throw new Error('Adult search requires the iOS app')
         let hits: AdultSearchHit[] = []
         const { results: first } = await native.searchAdult({
           moduleId: id,
@@ -137,12 +140,13 @@ function AdultSearchInner() {
           })
           hits = Array.isArray(second) ? second : []
         }
-        setResults(hits)
+        if (current === requestId.current) setResults(hits)
       } catch (e) {
+        if (current !== requestId.current) return
         setError(e instanceof Error ? e.message : String(e))
         setResults([])
       } finally {
-        setLoading(false)
+        if (current === requestId.current) setLoading(false)
       }
     },
     []
@@ -156,18 +160,14 @@ function AdultSearchInner() {
   }, [refreshMeta])
 
   useEffect(() => {
-    if (didAutoSearch.current) return
-    const query = buildAdultSearchQuery(term, filters)
-    if (!query) return
-    didAutoSearch.current = true
-    void runSearch(term, filters)
-  }, [term, filters, runSearch])
-
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    inputRef.current?.blur()
-    void runSearch(term, filters)
-  }
+    // Only deep links run automatically. Typing should not send a partial query.
+    if (bootQ || bootGenre) {
+      const next = { genres: bootGenre ? [bootGenre] : [] }
+      setTerm(bootQ)
+      setFilters(next)
+      void runSearch(bootQ, next)
+    }
+  }, [bootQ, bootGenre, runSearch])
 
   function onRemoveChip(key: string) {
     if (!key.startsWith('genre:')) return
@@ -191,51 +191,40 @@ function AdultSearchInner() {
 
   return (
     <AdultModeGate>
-      <PageHeader
-        title="Adult search"
-        description="Primary NSFW module only — main Search stays SFW."
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="relative mt-0.5 shrink-0 gap-1.5"
-            onClick={() => setSheetOpen(true)}
-            aria-label="Open filters"
-          >
-            <SlidersHorizontal className="size-3.5" />
-            Filters
-            {activeCount > 0 ? (
-              <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-                {activeCount}
-              </span>
-            ) : null}
-          </Button>
-        }
+      <Link href="/app/adult/" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">← Adult</Link>
+      <PageHeader title="Adult search" action={<Link className="text-meta max-w-[45%] truncate" href="/app/adult/settings/">{moduleId || 'Choose source'} ›</Link>} />
+      <SearchBar
+        inputRef={inputRef}
+        term={term}
+        loading={loading}
+        count={activeCount}
+        onChange={(value) => {
+          requestId.current++
+          setTerm(value)
+          setSubmitted(false)
+          setLoading(false)
+          setResults([])
+          setError('')
+        }}
+        onClear={() => {
+          setTerm('')
+          void runSearch('', filters)
+          inputRef.current?.focus()
+        }}
+        onSubmit={() => {
+          inputRef.current?.blur()
+          void runSearch(term, filters)
+        }}
+        onFilters={() => setSheetOpen(true)}
       />
 
-      <form className="flex gap-2.5" onSubmit={onSubmit}>
-        <Input
-          ref={inputRef}
-          className="min-h-11"
-          placeholder="Title or keyword…"
-          value={term}
-          enterKeyHint="search"
-          autoFocus={false}
-          onChange={(e) => setTerm(e.target.value)}
-        />
-        <Button type="submit" size="lg" className="min-h-11 px-5" disabled={loading}>
-          {loading ? '…' : 'Search'}
-        </Button>
-      </form>
-
-      {chips.length === 0 && quickGenres.length > 0 ? (
+      {chips.length === 0 && !results.length && quickGenres.length > 0 ? (
         <div className="mt-4 flex flex-wrap gap-1.5">
           {quickGenres.map((g) => (
             <button key={g} type="button" onClick={() => applyQuickGenre(g)}>
               <Badge
                 variant="outline"
-                className="rounded-full border-border/60 px-2.5 py-1 text-[11px] hover:border-primary/40"
+                className="rounded-full border-border/60 px-2.5 py-1 text-xs hover:border-primary/40"
               >
                 {g}
               </Badge>
@@ -244,7 +233,7 @@ function AdultSearchInner() {
           <button type="button" onClick={() => setSheetOpen(true)}>
             <Badge
               variant="outline"
-              className="rounded-full border-dashed border-border/60 px-2.5 py-1 text-[11px] text-muted-foreground hover:border-primary/40 hover:text-foreground"
+              className="rounded-full border-dashed border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground"
             >
               More tags…
             </Badge>
@@ -259,12 +248,12 @@ function AdultSearchInner() {
               key={c.key}
               type="button"
               onClick={() => onRemoveChip(c.key)}
-              className="outline-none"
+              className="min-h-10"
               aria-label={`Remove filter ${c.label}`}
             >
               <Badge
                 variant="outline"
-                className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground"
+                className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-foreground"
               >
                 {c.label}
                 <X className="size-3 opacity-70" />
@@ -283,33 +272,53 @@ function AdultSearchInner() {
 
       {error ? <p className="mt-3 text-sm text-destructive">{error}</p> : null}
 
-      {!loading && results.length === 0 && (term.trim() || activeCount > 0) ? (
-        <p className="mt-6 text-sm text-muted-foreground">No results for these filters.</p>
+      {loading ? <p className="text-meta mt-4" role="status">Searching…</p> : null}
+      {!error && !loading && submitted && results.length === 0 ? (
+        <p className="mt-6 text-sm text-muted-foreground">No matches. Try a different title or fewer tags.</p>
       ) : null}
 
       {!loading && results.length === 0 && !term.trim() && activeCount === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground">
-          Search a title, tap a genre chip, or open Filters for the full tag list.
+          Search by title or choose a tag.
         </p>
       ) : null}
 
-      <PosterGrid className="mt-6">
-        {results.map((hit, i) => {
-          const url = adultHitUrl(hit)
-          if (!url || !moduleId) return null
-          const title = adultHitTitle(hit)
-          return (
-            <PosterCard
-              key={`${url}-${i}`}
-              size="lg"
-              className="w-full min-w-0"
-              href={adultTitleHref(moduleId, url, title, adultHitImage(hit))}
-              image={adultHitImage(hit)}
-              title={title}
-            />
-          )
-        })}
-      </PosterGrid>
+      {results.length > 0 ? <h2 className="text-section mt-5">Results</h2> : null}
+      {results.some((hit) => adultHitImage(hit)) ? (
+        <PosterGrid className="mt-3">
+          {results.map((hit, i) => {
+            const url = adultHitUrl(hit)
+            if (!url || !moduleId) return null
+            const title = adultHitTitle(hit)
+            return (
+              <PosterCard
+                key={`${url}-${i}`}
+                size="lg"
+                className="w-full min-w-0"
+                href={adultTitleHref(moduleId, url, title, adultHitImage(hit))}
+                image={adultHitImage(hit)}
+                title={title}
+              />
+            )
+          })}
+        </PosterGrid>
+      ) : (
+        <ul className="divide-y divide-border/60">
+          {results.map((hit, i) => {
+            const url = adultHitUrl(hit)
+            if (!moduleId || !url) return null
+            const title = adultHitTitle(hit)
+            return (
+              <li key={`${url}-${i}`}>
+                <Link href={adultTitleHref(moduleId, url, title, '')} className="flex min-h-14 items-center justify-between gap-3 py-2">
+                  <span className="line-clamp-2 text-[0.9375rem]">{title}</span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
       <AdultSearchFiltersSheet
         open={sheetOpen}
@@ -318,7 +327,6 @@ function AdultSearchInner() {
         genreOptions={genreOptions}
         onApply={(next) => {
           setFilters(next)
-          didAutoSearch.current = true
           void runSearch(term, next)
         }}
       />

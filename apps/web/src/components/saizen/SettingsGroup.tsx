@@ -7,22 +7,16 @@ export function SettingsGroup({
   children,
   className
 }: {
-  title: string
+  title?: string
   description?: string
   children: React.ReactNode
   className?: string
 }) {
   return (
-    <section className={cn('space-y-3.5', className)}>
-      <div>
-        <h2 className="text-subhead !text-muted-foreground uppercase tracking-[0.08em]">
-          {title}
-        </h2>
-        {description ? (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
-      <div className="overflow-hidden rounded-2xl border border-white/8 bg-card">
+    <section className={cn('space-y-1.5', className)}>
+      {title ? <h2 className="text-section mb-2">{title}</h2> : null}
+      {description ? <p className="text-meta leading-snug">{description}</p> : null}
+      <div className="[&_button[data-slot=button]]:min-h-11 [&_input[type=range]]:min-h-11">
         {children}
       </div>
     </section>
@@ -47,14 +41,14 @@ export function SettingsRow({
       {showSeparator ? <Separator /> : null}
       <div
         className={cn(
-          'flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5',
+          'flex min-h-12 items-center justify-between gap-3 py-2',
           className
         )}
       >
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium">{label}</div>
+          <div className="text-[15px] font-medium">{label}</div>
           {hint ? (
-            <div className="mt-0.5 break-words text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+            <div className="mt-0.5 break-words text-meta leading-snug text-muted-foreground [overflow-wrap:anywhere]">
               {hint}
             </div>
           ) : null}
@@ -82,20 +76,16 @@ export function PageHeader({
     <div
       className={cn(
         'flex items-start justify-between gap-3',
-        dense ? 'mb-4' : 'mb-6',
+        dense ? 'mb-3' : 'mb-4',
         className
       )}
     >
       <div className="min-w-0">
-        <h1
-          className={cn(
-            dense ? 'text-page-title' : 'text-hero-title'
-          )}
-        >
+        <h1 className="text-page-title">
           {title}
         </h1>
         {description ? (
-          <div className="text-subhead mt-1.5">{description}</div>
+          <div className="text-meta mt-1.5">{description}</div>
         ) : null}
       </div>
       {action}

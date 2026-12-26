@@ -1,13 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ChevronLeft } from 'lucide-react'
+import { peekHomeRails, displayTitle, type AnimeMedia } from '@/lib/anilist'
+import { ChevronLeft, Play } from 'lucide-react'
 import { AccentPicker, PageHeader, SettingsGroup, SettingsRow } from '@/components/saizen'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import {
+  DEFAULT_APPEARANCE,
   getAppearance,
   resetAppearance,
   setAppearance,
@@ -15,46 +17,32 @@ import {
 } from '@/lib/theme/appearance'
 
 export default function AppearancePage() {
-  const [appearance, setAppearanceState] = useState<AppearanceState>(() => getAppearance())
+  const [appearance, setAppearanceState] = useState<AppearanceState>(DEFAULT_APPEARANCE)
+  useEffect(() => setAppearanceState(getAppearance()), [])
 
   return (
     <>
-      <div className="mb-4">
+      <div className="mb-1">
         <Link
           href="/app/settings/"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="size-4" />
           Settings
         </Link>
       </div>
-      <PageHeader
-        title="Appearance"
-        description="Deep black chrome, accent color, and liquid-glass intensity."
-      />
-
-      <div className="space-y-7">
-        <SettingsGroup title="Color customization">
+      <PageHeader title="Appearance" dense />
+      <div className="space-y-5">
+        <AppearancePreview />
+        <SettingsGroup title="Accent">
           <AccentPicker
             value={appearance}
             onChange={(patch) => setAppearanceState(setAppearance(patch))}
           />
-          <SettingsRow label="Reset accent" hint="Gold on deep black" showSeparator>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setAppearanceState(resetAppearance())}
-            >
-              Reset
-            </Button>
-          </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup
-          title="Liquid glass"
-          description="Transparency for the tab bar and top chrome. Turn on Frosted for the iOS blur look."
-        >
-          <div className="space-y-3 px-3.5 py-4">
+        <SettingsGroup title="Navigation bar">
+          <div className="space-y-2 py-1">
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm font-medium">Transparency</span>
               <span className="tabular-nums text-xs text-muted-foreground">
@@ -72,20 +60,16 @@ export default function AppearancePage() {
                 setAppearanceState(setAppearance({ glass: next }))
               }}
               aria-label="Chrome transparency"
-              className="w-full"
+              className="h-11 w-full"
             />
-            <div className="flex justify-between text-[0.65rem] text-muted-foreground">
+            <div className="flex justify-between text-xs text-muted-foreground">
               <span>Solid</span>
               <span>Clear</span>
             </div>
           </div>
           <SettingsRow
             label="Frosted"
-            hint={
-              appearance.frosted
-                ? 'Blur on — more transparent also looks more frosted'
-                : 'Off — clear tint only, no blur'
-            }
+            hint="Blur artwork behind the controls"
             showSeparator
           >
             <Switch
@@ -96,41 +80,38 @@ export default function AppearancePage() {
           </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup title="Preview" description="How your accent reads across common UI.">
-          <AppearancePreview />
-        </SettingsGroup>
+        <Button
+          variant="ghost"
+          className="min-h-11 w-full text-muted-foreground"
+          onClick={() => setAppearanceState(resetAppearance())}
+        >
+          Reset appearance
+        </Button>
       </div>
     </>
   )
 }
 
 function AppearancePreview() {
+  const [sample, setSample] = useState<AnimeMedia | null>(null)
+  useEffect(() => {
+    const rails = peekHomeRails()
+    setSample(rails?.trending[0] ?? rails?.seasonal[0] ?? null)
+  }, [])
+  const image = sample?.bannerImage || sample?.coverImage?.large
   return (
-    <div className="space-y-4 px-3.5 py-4">
-      <div>
-        <h3 className="text-section text-[1.2rem]">Accent preview</h3>
-        <p className="text-meta mt-1">Primary actions pick up your accent live</p>
-      </div>
-
-      <div className="flex gap-3">
-        <div className="w-[5.5rem] shrink-0 overflow-hidden rounded-xl bg-muted ring-1 ring-white/8">
-          <div className="aspect-[2/3] bg-muted-foreground/15" />
-          <div className="space-y-1 p-1.5">
-            <div className="h-2 w-[85%] rounded bg-foreground/70" />
-            <div className="h-1.5 w-1/2 rounded bg-muted-foreground/40" />
-          </div>
+    <div className="relative flex h-40 items-end overflow-hidden rounded-xl bg-muted" aria-hidden>
+      {image ? (
+        <img src={image} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : null}
+      <div className="saizen-top-glass relative flex w-full items-center gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1 text-white [text-shadow:0_1px_4px_#000]">
+          <p className="truncate text-[15px] font-semibold">{sample ? displayTitle(sample) : 'Saizen'}</p>
+          <p className="text-[13px]">Episode 1</p>
         </div>
-        <div className="min-w-0 flex-1 space-y-3">
-          <p className="text-body text-muted-foreground">
-            Buttons and focus rings use your accent. Drag glass while watching the tab bar.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm">Watch now</Button>
-            <Button size="sm" variant="outline">
-              Browse
-            </Button>
-          </div>
-        </div>
+        <span className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground">
+          <Play className="size-4 fill-current" />
+        </span>
       </div>
     </div>
   )

@@ -24,6 +24,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     for context in connectionOptions.urlContexts {
       _ = AuthSession.handleIncomingURL(context.url)
+      if AnilistCallback.isAniList(context.url) { continue }
       _ = ApplicationDelegateProxy.shared.application(
         UIApplication.shared,
         open: context.url,
@@ -52,6 +53,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       // AniList/MAL OAuth: `saizen://…#access_token=…` must be delivered here
       // (SFSafariViewController + custom scheme). Do this before Cap proxy.
       _ = AuthSession.handleIncomingURL(context.url)
+      if AnilistCallback.isAniList(context.url) { continue }
       _ = ApplicationDelegateProxy.shared.application(
         UIApplication.shared,
         open: context.url,

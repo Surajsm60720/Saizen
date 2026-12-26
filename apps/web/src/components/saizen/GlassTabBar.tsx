@@ -289,8 +289,8 @@ export function GlassTabBar({
   return (
     <nav
       className={cn(
-        'saizen-tab-glass w-full max-w-[min(88vw,17.5rem)] overflow-hidden rounded-[1.55rem]',
-        adultMode && 'max-w-[min(94vw,21rem)]',
+        'saizen-tab-glass w-full max-w-[min(84vw,15.5rem)] overflow-hidden rounded-[1.55rem]',
+        adultMode && 'max-w-[min(94vw,19rem)]',
         'transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
         'touch-none',
         hidden
@@ -364,7 +364,7 @@ export function GlassTabBar({
               >
                 <Icon
                   className={cn(
-                    'size-[1.35rem] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+                    'size-5 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
                     active && 'scale-[1.08]'
                   )}
                   strokeWidth={active ? 2.35 : 1.7}

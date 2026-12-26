@@ -7,10 +7,10 @@ import { ChevronLeft } from 'lucide-react'
 import {
   displayTitle,
   fetchMedia,
-  stripHtml,
   type AnimeMedia
 } from '@/lib/anilist'
 import { PageHeader, PersonRail, PosterCard, PosterRail } from '@/components/saizen'
+import { ProfileSummary } from '@/app/app/character/ProfileSummary'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { PersonRailItem } from '@/components/saizen/PersonRail'
 
@@ -74,7 +74,7 @@ function MangaDetail() {
   const related: AnimeMedia[] = useMemo(() => {
     const edges = media?.relations?.edges ?? []
     return edges
-      .filter((e) => e?.node?.id)
+      .filter((e) => e?.node?.id && !(e.relationType === 'ADAPTATION' && e.node.type === 'ANIME'))
       .map((e) => e.node as AnimeMedia)
       .slice(0, 24)
   }, [media])
@@ -85,8 +85,8 @@ function MangaDetail() {
     return (
       <div className="space-y-4">
         <Skeleton className="h-4 w-24" />
-        <div className="flex gap-4">
-          <Skeleton className="h-44 w-[7.25rem] rounded-xl" />
+        <div className="flex items-center gap-4">
+          <Skeleton className="h-36 w-[6.5rem] rounded-xl" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-8 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
@@ -102,7 +102,7 @@ function MangaDetail() {
       <div className="space-y-3">
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground"
+          className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground"
         >
           <ChevronLeft className="size-4" />
           Back
@@ -112,21 +112,29 @@ function MangaDetail() {
     )
   }
 
+  const adaptations = (media.relations?.edges ?? [])
+    .filter((edge) => edge.relationType === 'ADAPTATION' && edge.node?.id && edge.node.type === 'ANIME')
+    .map((edge) => edge.node!)
   const name = media.title?.native || media.title?.romaji || media.title?.userPreferred
   const kind = (media as { type?: string | null }).type
 
   return (
-    <div className="space-y-6">
+    <div className="relative isolate space-y-5">
+      {media.coverImage?.large ? (
+        <div aria-hidden className="pointer-events-none absolute -inset-x-4 -top-6 -z-10 h-60 overflow-hidden [mask-image:linear-gradient(black,transparent)]">
+          <img src={media.coverImage?.large} alt="" className="size-full scale-110 object-cover opacity-30 blur-xl" />
+        </div>
+      ) : null}
       <Link
         href={backHref}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
         {from > 0 ? 'Back to anime' : 'Home'}
       </Link>
 
-      <div className="flex gap-4">
-        <div className="h-44 w-[7.25rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
+      <div className="flex items-center gap-4">
+        <div className="h-36 w-[6.5rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
           {media.coverImage?.large ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={media.coverImage.large} alt="" className="size-full object-cover" />
@@ -134,22 +142,34 @@ function MangaDetail() {
         </div>
 
         <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-meta">{[media.format || kind || 'Manga', media.seasonYear].filter(Boolean).join(' · ')}</p>
           <PageHeader title={displayTitle(media)} dense />
+          {name && name !== displayTitle(media) ? <p className="text-sm text-muted-foreground">{name}</p> : null}
           {genres.length ? <p className="text-xs text-muted-foreground">{genres.join(' · ')}</p> : null}
           {media.isAdult ? <p className="text-xs text-destructive">Adult content</p> : null}
         </div>
       </div>
 
-      {stripHtml(media.description) ? (
-        <section className="space-y-2">
-          <h2 className="text-section text-[1.25rem]">About</h2>
-          <p className="text-sm leading-relaxed text-foreground/85 whitespace-pre-wrap">
-            {stripHtml(media.description)}
-          </p>
+      {adaptations.length ? (
+        <section>
+          <h2 className="text-section mb-2">Anime adaptations</h2>
+          {adaptations.map((entry) => (
+            <Link key={entry.id} href={`/app/anime/?id=${entry.id}`}
+              className="flex min-h-14 items-center gap-3 border-b border-border/60 py-2">
+              {entry.coverImage?.large ? <img className="h-14 w-10 rounded-md object-cover" src={entry.coverImage.large} alt="" /> : null}
+              <div className="min-w-0 flex-1">
+                <p className="text-[0.9375rem] font-semibold">{displayTitle(entry)}</p>
+                <p className="text-meta">{[entry.format, entry.seasonYear].filter(Boolean).join(' · ')}</p>
+              </div>
+              <ChevronLeft className="size-4 rotate-180 text-muted-foreground" />
+            </Link>
+          ))}
         </section>
       ) : null}
 
-      {staffPeople.length ? <PersonRail title="Staff" subtitle="Key creatives" people={staffPeople} /> : null}
+      <ProfileSummary key={id} description={media.description} heading="Synopsis" />
+
+      {staffPeople.length ? <PersonRail title="Creators" people={staffPeople} /> : null}
 
       {related.length ? (
         <PosterRail title="Related titles" dense>

@@ -17,9 +17,9 @@ export function HomePlaceholderRail({
 }) {
   return (
     <PosterRail title={title} className={className}>
-      <div className="flex min-h-[10.5rem] min-w-[min(100%,22rem)] flex-col justify-center rounded-xl border border-dashed border-border/70 bg-card/60 px-5 py-6">
+      <div className="flex w-full max-w-xl items-center justify-between gap-3 border-b border-border/50 pb-3">
         <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
-        <Button asChild variant="outline" size="sm" className="mt-4 w-fit min-h-9">
+        <Button asChild variant="outline" size="sm" className="min-h-11 shrink-0">
           <Link href={ctaHref}>{ctaLabel}</Link>
         </Button>
       </div>

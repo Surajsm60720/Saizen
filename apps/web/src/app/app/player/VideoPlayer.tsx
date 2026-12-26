@@ -9,17 +9,14 @@ import {
   Maximize,
   Minimize,
   SkipForward,
+  Radio,
+  ChevronRight,
   ChevronLeft
 } from 'lucide-react'
+import { toast } from 'sonner'
 import type { SkipTimes, TorrentInfo } from '@saizen/shared'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import getNative from '@/lib/native'
 import { recordProbedDuration } from '@/lib/watch/episodeMeta'
@@ -87,6 +84,7 @@ export function VideoPlayer({
   tripleTapSeekSec = 30,
   autoplayNext = false,
   onBack,
+  onChangeSource,
   onNextEpisode
 }: {
   src: string
@@ -105,6 +103,7 @@ export function VideoPlayer({
   tripleTapSeekSec?: number
   autoplayNext?: boolean
   onBack?: () => void
+  onChangeSource?: () => void
   onNextEpisode?: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -324,7 +323,8 @@ export function VideoPlayer({
     const onKey = (e: KeyboardEvent) => {
       const v = videoRef.current
       if (!v) return
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (e.target instanceof Element && e.target.closest('input, select, [role="slider"]')) return
+      if (e.key === ' ' && e.target instanceof HTMLButtonElement) return
       switch (e.key.toLowerCase()) {
         case ' ':
         case 'k':
@@ -374,10 +374,19 @@ export function VideoPlayer({
   async function toggleFullscreen() {
     const root = rootRef.current
     if (!root) return
-    if (document.fullscreenElement) {
-      await document.exitFullscreen()
-    } else {
-      await root.requestFullscreen()
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else if (document.fullscreenEnabled && root.requestFullscreen) {
+        await root.requestFullscreen()
+      } else {
+        // WKWebView may only support native video fullscreen.
+        const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+        if (video?.webkitEnterFullscreen) video.webkitEnterFullscreen()
+        else toast.error('Fullscreen is unavailable on this device.')
+      }
+    } catch {
+      toast.error('Could not switch fullscreen mode.')
     }
     showChrome()
   }
@@ -458,119 +467,101 @@ export function VideoPlayer({
 
   const bufferPct = duration > 0 ? (buffered / duration) * 100 : 0
   const playPct = duration > 0 ? (current / duration) * 100 : 0
-  const qualityLabel = resolution || 'Quality'
+  const metadata = [episode ? `Episode ${episode}` : null, sourceLabel, resolution]
+    .filter(Boolean).join(' · ')
+  const barsVisible = !fs || chrome
 
   return (
     <div
       ref={rootRef}
       className={cn(
-        'relative flex min-h-[56vw] w-full flex-col overflow-hidden bg-black select-none sm:min-h-[420px]',
-        fs ? 'fixed inset-0 z-50 min-h-screen rounded-none' : 'rounded-none sm:rounded-xl'
+        'relative mx-auto flex w-full flex-col select-none',
+        fs ? 'fixed inset-0 z-50 h-dvh bg-black' : 'max-w-4xl pb-[max(1rem,var(--safe-bottom))]'
       )}
       onMouseMove={() => showChrome()}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest('[data-player-bar],[data-player-top],[data-skip-pill]'))
-          return
-        if (chrome) {
-          if (playing) {
-            setChrome(false)
-            setVolumeOpen(false)
-          }
-        } else {
-          showChrome(!playing)
-        }
+      onFocusCapture={(e) => {
+        if (e.target.matches(':focus-visible')) showChrome(true)
       }}
     >
-      <video
-        ref={videoRef}
-        className="absolute inset-0 size-full object-contain"
-        src={src}
-        autoPlay
-        playsInline
-        preload="auto"
-        onClick={handleSurfaceTap}
-      />
-
-      {/* Top chrome */}
       <div
         data-player-top
         className={cn(
-          'absolute inset-x-0 top-0 z-10 flex items-center gap-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-8 transition-opacity duration-200',
-          chrome ? 'opacity-100' : 'pointer-events-none opacity-0'
+          'flex items-center gap-2 px-2 pt-[max(0.5rem,var(--safe-top))] pb-2',
+          fs && 'absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/85 to-transparent px-[max(1rem,env(safe-area-inset-left))] transition-opacity motion-reduce:transition-none',
+          !barsVisible && 'pointer-events-none opacity-0 has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
         )}
-        onClick={(e) => e.stopPropagation()}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="shrink-0 text-white hover:bg-white/10 hover:text-white"
-          onClick={() => onBack?.()}
-          aria-label="Back"
-        >
+        <Button variant="ghost" size="icon" className="size-11" onClick={onBack} aria-label="Back">
           <ChevronLeft className="size-5" />
         </Button>
         <div className="min-w-0 flex-1">
-          <p className="text-section truncate text-white sm:text-lg">{title || 'Saizen'}</p>
-          {sourceLabel ? (
-            <p className="truncate text-xs text-white/55">{sourceLabel}</p>
-          ) : null}
+          <h1 className="truncate text-[0.9375rem] font-bold">{title || 'Saizen'}</h1>
+          {metadata && <p className="truncate text-[0.8125rem] text-white/75">{metadata}</p>}
         </div>
-        {canNext ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 gap-1 rounded-full bg-white/10 text-white ring-1 ring-white/15 hover:bg-white/15 hover:text-white"
-            onClick={handleNext}
-          >
-            Next
-            <SkipForward className="size-3.5" />
+        {canNext && fs && (
+          <Button variant="ghost" className="min-h-11" onClick={handleNext}>
+            Next <SkipForward />
           </Button>
+        )}
+      </div>
+
+      <div className={cn('relative bg-black', fs ? 'h-full' : 'aspect-video max-h-[62dvh] w-full')}>
+        <video
+          ref={videoRef}
+          className="absolute inset-0 size-full object-contain"
+          src={src}
+          autoPlay
+          playsInline
+          preload="auto"
+          onClick={handleSurfaceTap}
+        />
+
+        {error ? (
+          <div role="alert" className="absolute inset-x-4 top-1/2 z-20 -translate-y-1/2 rounded-lg bg-black/80 px-3 py-2 text-center text-sm text-white">
+            {error}
+          </div>
+        ) : null}
+
+        {seekFlash ? (
+          <div
+            className={cn(
+              'pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full bg-player-accent px-4 py-2 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_rgba(0,0,0,0.35)]',
+              seekFlash.side === 'l' ? 'left-8' : 'right-8'
+            )}
+          >
+            {seekFlash.sec > 0 ? `+${seekFlash.sec}s` : `${seekFlash.sec}s`}
+          </div>
+        ) : null}
+
+        {skipKind ? (
+          <button
+            type="button"
+            data-skip-pill
+            className={cn(
+              'absolute right-4 z-20 min-h-11 rounded-full bg-player-accent px-4 text-sm font-semibold text-primary-foreground',
+              fs && chrome ? 'bottom-[calc(11rem+var(--safe-bottom))]' : 'bottom-3'
+            )}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleSkipSegment()
+            }}
+          >
+            {skipKind === 'op' ? 'Skip Opening' : 'Skip Ending'}
+          </button>
         ) : null}
       </div>
 
-      {error ? (
-        <div className="absolute inset-x-4 top-1/2 z-20 -translate-y-1/2 rounded-lg bg-destructive/90 px-3 py-2 text-center text-sm text-white">
-          {error}
-        </div>
-      ) : null}
-
-      {seekFlash ? (
-        <div
-          className={cn(
-            'pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full bg-player-accent px-4 py-2 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_rgba(0,0,0,0.35)]',
-            seekFlash.side === 'l' ? 'left-8' : 'right-8'
-          )}
-        >
-          {seekFlash.sec > 0 ? `+${seekFlash.sec}s` : `${seekFlash.sec}s`}
-        </div>
-      ) : null}
-
-      {skipKind ? (
-        <button
-          type="button"
-          data-skip-pill
-          className="absolute bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-full bg-player-accent px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition hover:brightness-110"
-          onClick={(e) => {
-            e.stopPropagation()
-            handleSkipSegment()
-          }}
-        >
-          {skipKind === 'op' ? 'Skip Opening' : 'Skip Ending'}
-        </button>
-      ) : null}
-
-      {/* Bottom chrome */}
+      {/* Inline controls stay below the picture. Only fullscreen controls fade. */}
       <div
         data-player-bar
         className={cn(
-          'absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pt-12 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-200',
-          chrome ? 'opacity-100' : 'pointer-events-none opacity-0'
+          'px-4 text-white',
+          fs && 'absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-[max(1rem,env(safe-area-inset-left))] pb-[var(--safe-bottom)] transition-opacity motion-reduce:transition-none',
+          !barsVisible && 'pointer-events-none opacity-0 has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto'
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative mb-3">
+        <div className="relative">
           <div className="pointer-events-none absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/20">
             <div className="absolute inset-y-0 left-0 bg-ok/45" style={{ width: `${bufferPct}%` }} />
             <div
@@ -579,7 +570,7 @@ export function VideoPlayer({
             />
           </div>
           <Slider
-            className="relative z-10 w-full **:data-[slot=slider-track]:bg-transparent **:data-[slot=slider-range]:bg-transparent"
+            className="relative z-10 h-11 w-full **:data-[slot=slider-track]:bg-transparent **:data-[slot=slider-range]:bg-transparent"
             min={0}
             max={duration || 0}
             step={0.1}
@@ -603,12 +594,12 @@ export function VideoPlayer({
           />
         </div>
 
-        <div className="mb-2 flex items-center justify-center gap-2 sm:gap-3">
+        <div className="flex items-center justify-center gap-2 sm:gap-4">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="min-h-9 text-white/90 hover:bg-white/10 hover:text-white"
+            className="size-11 rounded-full text-white/90 hover:bg-white/10 hover:text-white"
             onClick={() => seekBy(-5)}
             aria-label="Back 5s"
           >
@@ -618,7 +609,7 @@ export function VideoPlayer({
             type="button"
             variant="ghost"
             size="sm"
-            className="min-h-9 text-white/90 hover:bg-white/10 hover:text-white"
+            className="size-11 rounded-full text-white/90 hover:bg-white/10 hover:text-white"
             onClick={() => seekBy(-10)}
             aria-label="Back 10s"
           >
@@ -637,7 +628,7 @@ export function VideoPlayer({
             type="button"
             variant="ghost"
             size="sm"
-            className="min-h-9 text-white/90 hover:bg-white/10 hover:text-white"
+            className="size-11 rounded-full text-white/90 hover:bg-white/10 hover:text-white"
             onClick={() => seekBy(10)}
             aria-label="Forward 10s"
           >
@@ -647,7 +638,7 @@ export function VideoPlayer({
             type="button"
             variant="ghost"
             size="sm"
-            className="min-h-9 text-white/90 hover:bg-white/10 hover:text-white"
+            className="size-11 rounded-full text-white/90 hover:bg-white/10 hover:text-white"
             onClick={() => seekBy(5)}
             aria-label="Forward 5s"
           >
@@ -655,64 +646,23 @@ export function VideoPlayer({
           </Button>
         </div>
 
-        <div className="mb-2 flex items-center justify-between gap-2 text-xs text-white/80 tabular-nums">
-          <span>
-            {formatTime(current)} / {formatTime(duration)}
-          </span>
-          {torrentLine ? (
-            <span className="max-w-[70%] truncate rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/12">
-              {torrentLine}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-8 rounded-full bg-white/10 px-3 text-white ring-1 ring-white/14 hover:bg-white/15 hover:text-white"
-              >
-                {rate === 1 ? '1×' : `${rate}×`}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-28">
-              {RATES.map((r) => (
-                <DropdownMenuItem key={r} onClick={() => setPlaybackRate(r)}>
-                  {r === 1 ? '1×' : `${r}×`}
-                  {r === rate ? ' ✓' : ''}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-8 rounded-full bg-white/10 px-3 text-white ring-1 ring-white/14 hover:bg-white/15 hover:text-white"
-              >
-                {qualityLabel}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-40">
-              <DropdownMenuItem disabled>
-                Current: {resolution || 'unknown'}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
+        <div className="flex min-h-11 items-center gap-3 text-[0.8125rem] tabular-nums">
+          <span>{formatTime(current)} / {formatTime(duration)}</span>
+          <select
+            className="h-11 bg-transparent text-center text-white"
+            aria-label="Playback speed"
+            value={rate}
+            onChange={(e) => setPlaybackRate(Number(e.target.value))}
+          >
+            {RATES.map((r) => <option key={r} value={r} className="bg-background">{r}×</option>)}
+          </select>
           <div className="relative ml-auto flex items-center gap-1">
             <div className="relative">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8 gap-1.5 rounded-full bg-white/10 px-3 text-white ring-1 ring-white/14 hover:bg-white/15 hover:text-white"
+                className="h-11 min-w-11 gap-1.5 px-2 text-white hover:bg-white/15 hover:text-white"
                 onClick={() => {
                   setVolumeOpen((o) => !o)
                   showChrome(true)
@@ -725,7 +675,7 @@ export function VideoPlayer({
                 ) : (
                   <Volume2 className="size-3.5" />
                 )}
-                <span className="tabular-nums">
+                <span className="hidden tabular-nums sm:inline">
                   {muted ? 0 : Math.round(volume * 100)}%
                 </span>
               </Button>
@@ -761,7 +711,7 @@ export function VideoPlayer({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-8 text-white hover:bg-white/10 hover:text-white"
+                    className="size-11 text-white hover:bg-white/10 hover:text-white"
                     onClick={() => {
                       const el = videoRef.current
                       if (!el) return
@@ -784,7 +734,7 @@ export function VideoPlayer({
               type="button"
               variant="ghost"
               size="icon"
-              className="text-white hover:bg-white/10 hover:text-white"
+              className="size-11 text-white hover:bg-white/10 hover:text-white"
               onClick={() => void toggleFullscreen()}
               aria-label={fs ? 'Exit fullscreen' : 'Fullscreen'}
             >
@@ -792,6 +742,28 @@ export function VideoPlayer({
             </Button>
           </div>
         </div>
+        {torrentLine && <p className="truncate py-1 text-xs text-white/75">{torrentLine}</p>}
+        {!fs && (canNext || onChangeSource) && (
+          <div className="mt-3 divide-y divide-border border-t border-border">
+            {canNext && (
+              <button type="button" className="flex min-h-16 w-full items-center gap-3 text-left" onClick={handleNext}>
+                <SkipForward className="size-4" />
+                <span className="flex-1">
+                  <span className="block text-xs text-muted-foreground">Up next</span>
+                  {episode ? `Episode ${episode + 1}` : 'Next episode'}
+                </span>
+                <ChevronRight className="size-4" />
+              </button>
+            )}
+            {onChangeSource && (
+              <button type="button" className="flex min-h-16 w-full items-center gap-3 text-left" onClick={onChangeSource}>
+                <Radio className="size-4" />
+                <span className="flex-1">Change source</span>
+                <ChevronRight className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

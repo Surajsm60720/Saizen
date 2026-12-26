@@ -1,55 +1,53 @@
 'use client'
 
 import Link from 'next/link'
+import { Play } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
 import type { ContinueEntry } from '@/lib/watch/continue'
+import { getWatchProgress } from '@/lib/watch/progress'
+import { dispatchPlayerAction } from '@/lib/watch/playerActions'
 
-export function ContinueCard({
-  entry,
-  className
-}: {
-  entry: ContinueEntry
-  className?: string
-}) {
+export function ContinueCard({ entry, className }: { entry: ContinueEntry; className?: string }) {
+  const { anilistId, episode, title, cover } = entry
+  const progress = getWatchProgress(anilistId, episode)
+  const fraction = progress && progress.durationSec > 0 && !progress.completed
+    ? Math.min(1, progress.positionSec / progress.durationSec)
+    : 0
+  const remaining = progress && fraction > 0
+    ? Math.ceil((progress.durationSec - progress.positionSec) / 60)
+    : 0
+  const href = `/app/anime/?id=${anilistId}`
+
   return (
-    <Link
-      href={`/app/anime/?id=${entry.anilistId}`}
-      scroll={false}
-      onClick={() => {
-        rememberCurrentScroll()
-        hapticPress('light')
-      }}
-      className={cn(
-        'group relative block min-w-[16.5rem] overflow-hidden rounded-xl bg-card ring-1 ring-white/8 sm:min-w-[19rem]',
-        'saizen-press',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-        className
-      )}
-    >
-      <div className="relative aspect-[16/9] bg-muted">
-        {entry.cover ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={entry.cover}
-            alt=""
-            className="size-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-active:scale-[1.02] motion-reduce:transition-none"
-          />
-        ) : null}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-3">
-          <div
-            className="text-section truncate text-[0.9375rem] text-white sm:text-[1.05rem]"
-            title={entry.title}
-          >
-            {entry.title.length > 36 ? `${entry.title.slice(0, 35).trimEnd()}…` : entry.title}
-          </div>
-          <div className="mt-0.5 text-[0.7rem] font-medium text-primary">
-            Resume · Episode {entry.episode}
-          </div>
+    <div className={cn('flex w-[94%] max-w-sm shrink-0 snap-start items-center gap-3 only:w-full', className)}>
+      <Link href={href} scroll={false} onClick={() => rememberCurrentScroll()} className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="relative aspect-video w-[32%] shrink-0 overflow-hidden rounded-lg bg-muted">
+          {cover && <img src={cover} alt="" className="size-full object-cover" />}
+          {fraction > 0 && (
+            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
+              <div className="h-full bg-primary" style={{ width: `${fraction * 100}%` }} />
+            </div>
+          )}
         </div>
-      </div>
-    </Link>
+        <div className="min-w-0">
+          <strong className="line-clamp-2 text-[0.9375rem] leading-tight">{title}</strong>
+          <p className="mt-1 text-[0.8125rem] text-muted-foreground">
+            Episode {episode}{remaining > 0 && ` · ${remaining} min left`}
+          </p>
+        </div>
+      </Link>
+      <Link href={href} scroll={false} aria-label={`Choose a source for ${title}, episode ${episode}`}
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          rememberCurrentScroll()
+          hapticPress('medium')
+          dispatchPlayerAction({ action: 'changeSource', anilistId, episode })
+        }}
+        className="saizen-press grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+        <Play className="size-4 fill-current" />
+      </Link>
+    </div>
   )
 }

@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Play, Search } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { ChevronRight, Pause, Play } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
@@ -21,7 +20,7 @@ export type AdultHeroSlide = {
   subtitle?: string
 }
 
-/** Same geometry as Home HeroCarousel — full-bleed, tall portrait, bottom chrome. */
+/** Only feature titles that have artwork. */
 export function AdultHeroCarousel({
   items,
   intervalMs = 6500
@@ -29,7 +28,8 @@ export function AdultHeroCarousel({
   items: AdultHeroSlide[]
   intervalMs?: number
 }) {
-  const slides = items.slice(0, 8)
+  const [paused, setPaused] = useState(false)
+  const slides = items.filter((item) => item.image).slice(0, 8)
   const [index, setIndex] = useState(0)
 
   useEffect(() => {
@@ -41,12 +41,12 @@ export function AdultHeroCarousel({
   }, [slides.length])
 
   useEffect(() => {
-    if (slides.length <= 1) return
+    if (slides.length <= 1 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const id = window.setInterval(() => {
       setIndex((i) => (i + 1) % slides.length)
     }, intervalMs)
     return () => window.clearInterval(id)
-  }, [slides.length, intervalMs])
+  }, [slides.length, intervalMs, paused])
 
   const featured = slides[index] ?? slides[0]
   if (!featured) return null
@@ -55,12 +55,12 @@ export function AdultHeroCarousel({
 
   return (
     <section className="relative overflow-hidden">
-      <div className="relative h-[min(70vh,620px)] min-h-[380px] w-full sm:h-[min(72vh,660px)]">
+      <div className="relative h-[clamp(19rem,43svh,29rem)] w-full sm:h-[min(55svh,30rem)]">
         {slides.map((slide, i) => (
           <div
             key={`${slide.href}-${i}`}
             className={cn(
-              'absolute inset-0 transition-opacity duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+              'absolute inset-0 transition-opacity duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
               i === index ? 'opacity-100' : 'opacity-0'
             )}
             aria-hidden={i !== index}
@@ -79,71 +79,43 @@ export function AdultHeroCarousel({
           </div>
         ))}
 
-        <div className="absolute inset-x-0 top-0 z-[1] h-[18%] bg-gradient-to-b from-background/35 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 z-[1] h-[38%] bg-gradient-to-t from-background via-background/50 to-transparent" />
-
-        <div
-          className="absolute inset-x-0 bottom-0 z-[2] flex flex-col justify-end px-4 pb-4 sm:px-5 sm:pb-5"
-          style={{
-            paddingTop: 'calc(var(--safe-top) + 4.75rem)'
-          }}
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-black/10 to-black/50" />
+        <Link
+          href={featured.href}
+          scroll={false}
+          onClick={() => rememberCurrentScroll()}
+          onFocus={() => setPaused(true)}
+          className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-background via-background/25 to-transparent px-4 pb-12 sm:px-5"
         >
-          <h1
-            key={featured.href}
-            className="text-hero-title max-w-[16ch] sm:max-w-[20ch]"
-            title={featured.title}
-          >
-            {name}
-          </h1>
-          {featured.subtitle ? (
-            <p className="mt-2 text-sm text-white/70">{featured.subtitle}</p>
-          ) : null}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2.5 saizen-enter">
-            <Button asChild size="lg" className="min-h-10 gap-2 px-4" haptic="medium">
-              <Link
-                href="/app/adult/search/"
-                replace
-                scroll={false}
-                draggable={false}
-                onClick={() => rememberCurrentScroll()}
-              >
-                <Search className="size-4" />
-                Search
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg" className="min-h-10 px-4" haptic="selection">
-              <Link
-                href={featured.href}
-                scroll={false}
-                draggable={false}
-                onClick={() => rememberCurrentScroll()}
-              >
-                <Play className="size-4 fill-current" />
-                Open
-              </Link>
-            </Button>
+          <h1 className="text-hero-title max-w-[24ch] text-balance text-white" title={featured.title}>{name}</h1>
+          <div className="mt-1.5 flex items-center gap-2 text-sm text-white/85">
+            View episodes
+            <ChevronRight className="size-4" />
           </div>
-
-          {slides.length > 1 ? (
-            <div className="mt-3 flex gap-1.5">
-              {slides.map((slide, i) => (
-                <button
-                  key={`${slide.href}-dot-${i}`}
-                  type="button"
-                  aria-label={`Show ${slide.title}`}
-                  onClick={() => {
-                    hapticPress('selection')
-                    setIndex(i)
-                  }}
-                  className={cn(
-                    'h-1 rounded-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                    i === index ? 'w-5 bg-primary' : 'w-1.5 bg-white/30'
-                  )}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
+        </Link>
+        {slides.length > 1 && (
+          <div className="absolute inset-x-3 bottom-0 flex items-center">
+            {slides.map((media, i) => (
+              <button
+                key={`${media.href}-${i}`}
+                type="button"
+                aria-label={`Show ${media.title}`}
+                aria-pressed={i === index}
+                onClick={() => {
+                  hapticPress('selection')
+                  setPaused(true)
+                  setIndex(i)
+                }}
+                className="flex h-11 w-8 items-center justify-center"
+              >
+                <span className={cn('h-1 w-6 rounded-full', i === index ? 'bg-primary' : 'bg-white/30')} />
+              </button>
+            ))}
+            <button type="button" className="ml-auto grid size-11 place-items-center motion-reduce:hidden" onClick={() => setPaused(!paused)} aria-label={paused ? 'Start slideshow' : 'Pause slideshow'}>
+              {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   )

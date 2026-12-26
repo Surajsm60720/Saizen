@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Download, Search } from 'lucide-react'
 import { installSaizenBridge } from '@/lib/native/bridge'
 import { refreshNative } from '@/lib/native'
 import { markBridgeReady } from '@/lib/native/ready'
@@ -189,7 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="text-brand text-white transition-opacity hover:opacity-95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85),0_0_18px_rgba(0,0,0,0.55)]"
                 tabIndex={headerFaded ? -1 : undefined}
               >
-                {isAdultHome ? 'Adult' : 'Saizen'}
+                {isAdultHome ? 'Adult' : isAnime ? '‹ Home' : 'Saizen'}
               </Link>
               {incognito ? (
                 <span className="rounded-md bg-white/15 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.75)]">
@@ -197,6 +197,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               ) : null}
             </div>
+            {isHome && (
+              <Link href="/app/downloads/" aria-label="Downloads" tabIndex={headerFaded ? -1 : undefined}
+                onClick={() => rememberCurrentScroll()}
+                className="ml-auto grid size-11 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md">
+                <Download className="size-[1.125rem]" />
+              </Link>
+            )}
             {isAdultHome ? (
               <div className="flex items-center gap-1.5">
                 <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
@@ -385,7 +392,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div
         className={cn(
-          'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 md:hidden',
+          'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center bg-gradient-to-t from-background via-background/90 to-transparent px-3 pt-5 md:hidden',
           'pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))]',
           'pb-[max(8px,calc(var(--safe-bottom)+4px))]',
           'transition-[transform,opacity] duration-300 ease-out',

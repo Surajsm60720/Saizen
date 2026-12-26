@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { ChevronRight } from 'lucide-react'
 import type { AdultGenre, AdultHomeSection, AdultSearchHit, InstalledModule } from '@saizen/shared'
 import {
   AdultHeroCarousel,
@@ -190,7 +192,7 @@ export default function AdultHomePage() {
     const flat: AdultSearchHit[] = []
     for (const section of sections) {
       for (const hit of sectionItems(section)) {
-        if (adultHitUrl(hit)) flat.push(hit)
+        if (adultHitUrl(hit) && adultHitImage(hit)) flat.push(hit)
         if (flat.length >= 8) break
       }
       if (flat.length >= 8) break
@@ -210,7 +212,7 @@ export default function AdultHomePage() {
   return (
     <AdultModeGate>
       {loading && sections.length === 0 ? (
-        <div className="relative h-[min(70vh,620px)] min-h-[380px] overflow-hidden bg-background">
+        <div className="relative h-[clamp(19rem,43svh,29rem)] overflow-hidden bg-background">
           <div
             className="absolute inset-x-0 bottom-0 flex flex-col justify-end px-4 pb-6 sm:px-5"
             style={{ paddingTop: 'calc(var(--safe-top) + 4.75rem)' }}
@@ -223,7 +225,13 @@ export default function AdultHomePage() {
         <AdultHeroCarousel items={heroSlides} />
       ) : null}
 
-      <div className="px-4 pt-0 sm:px-5">
+      <div className="px-4 sm:px-5" style={{ paddingTop: !heroSlides.length && !loading ? 'calc(var(--safe-top) + 3.5rem)' : undefined }}>
+        {primaryId ? (
+          <Link href="/app/adult/settings/" className="flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
+            <span className="min-w-0 truncate">{primaryName || primaryId}</span>
+            <ChevronRight className="size-4" />
+          </Link>
+        ) : null}
         {error ? <p className="mb-4 mt-3 text-sm text-destructive">{error}</p> : null}
 
         {loading && sections.length === 0 ? (
@@ -234,7 +242,7 @@ export default function AdultHomePage() {
         ) : !primaryId ? (
           <HomePlaceholderRail
             title="Adult"
-            description="Install an NSFW module in Adult settings, enable it, then set it as primary."
+            description="Choose a primary source in Adult settings."
             ctaHref="/app/adult/settings/"
             ctaLabel="Open Adult settings"
             className="!mt-4"
@@ -244,7 +252,7 @@ export default function AdultHomePage() {
             {sections.length === 0 ? (
               <HomePlaceholderRail
                 title={primaryName || 'Adult'}
-                description="Nothing on the home rails yet — search titles or pick a genre."
+                description="No titles here yet. Try a search or pick a genre."
                 ctaHref="/app/adult/search/"
                 ctaLabel="Open Adult search"
                 className="!mt-4"
@@ -259,16 +267,40 @@ export default function AdultHomePage() {
                 if (!items.length || !primaryId) return null
                 const title = sectionTitle(section, i)
                 const queryId = String(section.id ?? '')
+                const moreHref = queryId.startsWith('order:')
+                  ? '/app/adult/search/'
+                  : `/app/adult/search/?genre=${encodeURIComponent(title)}`
+                if (!items.some((item) => adultHitImage(item))) {
+                  return (
+                    <section key={section.id ?? title} className="mt-5">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-section">{title}</h2>
+                        <Link href={moreHref} className="py-3 text-sm text-muted-foreground">View more</Link>
+                      </div>
+                      <ul className="divide-y divide-border/60">
+                        {items.map((hit, j) => {
+                          const url = adultHitUrl(hit)!
+                          const name = adultHitTitle(hit)
+                          return (
+                            <li key={`${url}-${j}`}>
+                              <Link href={adultTitleHref(primaryId, url, name)}
+                                className="flex min-h-12 items-center justify-between gap-3 py-2 text-[0.9375rem]">
+                                <span className="line-clamp-2">{name}</span>
+                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                              </Link>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  )
+                }
                 return (
                   <PosterRail
                     key={section.id ?? title}
                     title={title}
                     className={i === 0 ? '!mt-4' : undefined}
-                    viewMoreHref={
-                      queryId.startsWith('order:')
-                        ? '/app/adult/search/'
-                        : `/app/adult/search/?genre=${encodeURIComponent(title)}`
-                    }
+                    viewMoreHref={moreHref}
                   >
                     {items.map((hit, j) => {
                       const url = adultHitUrl(hit)!

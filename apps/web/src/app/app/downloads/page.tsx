@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { PageHeader, SettingsGroup, SettingsRow } from '@/components/saizen'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { ChevronDown } from 'lucide-react'
+import Link from 'next/link'
+import { ChevronDown, ChevronLeft, Pause, Play, X, RotateCw } from 'lucide-react'
 import getNative from '@/lib/native'
 import { cn } from '@/lib/utils'
 import {
@@ -35,7 +36,7 @@ const QUALITIES: DownloadQuality[] = ['2160p', '1080p', '720p', '480p']
 
 export default function DownloadsPage() {
   const native = getNative()
-  const { jobs, library, usage, folder } = useDownloadStore()
+  const { jobs, library, usage, folder, started } = useDownloadStore()
   const actions = useDownloadActions()
   const [settings, setSettings] = useState<DownloadUiSettings>(() => getDownloadSettings())
   const [busy, setBusy] = useState<string | null>(null)
@@ -120,45 +121,126 @@ export default function DownloadsPage() {
     [library, incognito, adultMode]
   )
 
+  if (!started) return <p role="status" className="text-meta py-6">Checking downloads…</p>
+
   return (
     <>
+      <Link href="/app/settings/" className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
+        <ChevronLeft className="size-4" /> Settings
+      </Link>
       <PageHeader
         title="Downloads"
-        description={
-          !adultMode
-            ? 'Adult offline saves stay on disk but stay hidden while Adult Mode is off.'
-            : incognito
-              ? 'Incognito saves show here while Incognito is on.'
-              : 'Save CDN streams from modules — watch offline later.'
-        }
+        action={native.isApp && usage.freeBytes > 0 ? (
+          <span className="text-meta pt-1">{formatBytes(usage.freeBytes)} free</span>
+        ) : null}
+        description={incognito ? 'Incognito downloads are visible in this session.' : undefined}
       />
 
       {!native.isApp ? (
-        <p className="mb-5 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-3 text-sm text-muted-foreground">
-          Downloads run in the iOS app. Open Saizen on your phone to save episodes offline.
-        </p>
+        <p className="mb-5 text-meta">Save and watch episodes offline in the iOS app.</p>
       ) : null}
 
-      <div className="space-y-7">
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            { label: 'Library', value: formatBytes(visibleLibraryBytes) },
-            { label: 'Cache', value: formatBytes(usage.cacheBytes) },
-            { label: 'Free', value: formatBytes(usage.freeBytes) }
-          ].map((stat) => (
-            <div key={stat.label} className="rounded-xl border border-border/60 bg-card px-3.5 py-3.5">
-              <div className="text-xs text-muted-foreground">{stat.label}</div>
-              <div className="mt-1.5 text-lg font-semibold tabular-nums">{stat.value}</div>
+      <div className="space-y-6">
+        {active.length > 0 ? (
+          <SettingsGroup title="Queue">
+            {active.map((job) => {
+              const resume = job.status === 'paused' || job.status === 'failed'
+              const control = job.status === 'failed' ? 'Retry' : resume ? 'Resume' : 'Pause'
+              const ControlIcon = job.status === 'failed' ? RotateCw : resume ? Play : Pause
+              const label = `${job.seriesTitle} · Episode ${job.episode}`
+              return (
+                <div key={job.id} className="space-y-2 border-t border-border/60 py-3 first:border-t-0">
+                  <div className="flex items-center gap-2">
+                    {job.poster ? (
+                      <img src={job.poster} alt="" className="h-14 w-10 shrink-0 rounded-md object-cover" />
+                    ) : null}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="break-words text-[15px] font-semibold">{label}</h3>
+                      <p className="text-meta break-words">{statusLabel(job.status)} · {jobSourceLabel(job)}</p>
+                      <p className="text-meta tabular-nums">{formatJobProgress(job)}</p>
+                    </div>
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      className="size-11 rounded-full"
+                      aria-label={`${control} ${label}`}
+                      disabled={!!busy}
+                      onClick={() => void runAction(job.id, () =>
+                        resume ? actions.resumeDownload(job.id) : actions.pauseDownload(job.id)
+                      )}
+                    >
+                      <ControlIcon className="size-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-11"
+                      aria-label={`Cancel download of ${label}`}
+                      disabled={!!busy}
+                      onClick={() => {
+                        if (window.confirm(`Cancel download of ${label}?`)) {
+                          void runAction(job.id, () => actions.cancelDownload(job.id))
+                        }
+                      }}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                  <progress
+                    className="block h-1 w-full overflow-hidden rounded-full accent-[var(--primary)]"
+                    aria-label={label}
+                    value={Math.min(1, Math.max(0, job.progress))}
+                    max={1}
+                  />
+                  {job.error ? <p className="break-words text-sm text-destructive">{job.error}</p> : null}
+                </div>
+              )
+            })}
+          </SettingsGroup>
+        ) : null}
+
+        <SettingsGroup
+          title="Saved on device"
+          description={
+            grouped.length
+              ? `${visibleEpisodeCount} episode${visibleEpisodeCount === 1 ? '' : 's'} · ${formatBytes(visibleLibraryBytes)}`
+              : undefined
+          }
+        >
+          {grouped.length === 0 ? (
+            <div className="space-y-1 text-sm text-muted-foreground">
+              <p>Choose Download on a series to save episodes here.</p>
+              <Link href="/app/search/" className="inline-flex min-h-11 items-center text-primary">
+                Browse anime
+              </Link>
             </div>
-          ))}
-        </div>
+          ) : (
+            grouped.map(([title, items]) => (
+              <LibraryShow
+                key={title}
+                title={title}
+                items={items}
+                busy={busy}
+                onPlay={(id) => {
+                  void getNative()
+                    .playLibraryItem?.(id)
+                    .catch((e) => toast.error(e instanceof Error ? e.message : String(e)))
+                }}
+                onDelete={(ids) => {
+                  const target = ids.length === 1 ? 'this episode' : `all ${ids.length} episodes`
+                  if (!window.confirm(`Delete ${target} of ${title} from this device?`)) return
+                  void runAction(`delete:${ids.join(',')}`, () => actions.deleteLibraryItems(ids))
+                }}
+              />
+            ))
+          )}
+        </SettingsGroup>
 
         <SettingsGroup
           title="Storage"
-          description="HLS and MP4 saves continue while the phone is locked. Keep Saizen open or in the background."
         >
-          <div className="px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-3">
+          <div className="py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-medium">Download folder</div>
               <div className="flex shrink-0 gap-2">
                 <Button
@@ -189,13 +271,13 @@ export default function DownloadsPage() {
                 </Button>
               </div>
             </div>
-            <p className="mt-1 text-xs leading-snug text-muted-foreground" title={folder}>
+            <p className="text-meta break-words leading-snug text-muted-foreground" title={folder}>
               {formatFolderLabel(folder)}
             </p>
           </div>
           <SettingsRow
             label="Clear cache"
-            hint="Temporary stream data and abandoned partial HLS saves. Saved episodes stay."
+            hint={`${formatBytes(usage.cacheBytes)} · Saved episodes stay on this device`}
             showSeparator
           >
             <Button
@@ -216,7 +298,6 @@ export default function DownloadsPage() {
 
         <SettingsGroup
           title="Preferences"
-          description="Used when you batch-download from a show."
         >
           <SettingsRow label="Wi‑Fi only" hint="Pause on cellular">
             <Switch
@@ -225,7 +306,7 @@ export default function DownloadsPage() {
               aria-label="Wi-Fi only downloads"
             />
           </SettingsRow>
-          <SettingsRow label="Parallel downloads" hint="1–3 at once" showSeparator>
+          <SettingsRow label="Parallel downloads" showSeparator>
             <div className="flex items-center gap-2">
               <input
                 type="range"
@@ -240,7 +321,7 @@ export default function DownloadsPage() {
               <span className="w-4 text-sm tabular-nums">{settings.maxParallelDownloads}</span>
             </div>
           </SettingsRow>
-          <SettingsRow label="Preferred quality" hint="Closest CDN stream wins" showSeparator>
+          <SettingsRow label="Preferred quality" hint="Use the closest available quality" showSeparator>
             <select
               value={settings.preferredQuality}
               onChange={(e) => patch({ preferredQuality: e.target.value as DownloadQuality })}
@@ -254,99 +335,6 @@ export default function DownloadsPage() {
               ))}
             </select>
           </SettingsRow>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Queue"
-          description={active.length ? `${active.length} in progress` : undefined}
-        >
-          {active.length === 0 ? (
-            <div className="px-3.5 py-3 text-sm text-muted-foreground">
-              Nothing downloading. Open a show → episode → Save, or use Download for a batch.
-            </div>
-          ) : (
-            active.map((job, i) => {
-              const jobBusy = busy === job.id
-              return (
-                <SettingsRow
-                  key={job.id}
-                  label={`${job.seriesTitle} · Ep ${job.episode}`}
-                  hint={`${statusLabel(job.status)} · ${jobSourceLabel(job)} · ${formatJobProgress(job)}${
-                    job.error ? ` · ${job.error}` : ''
-                  }`}
-                  showSeparator={i > 0}
-                >
-                  <div className="flex gap-1.5">
-                    {job.status === 'paused' || job.status === 'failed' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={jobBusy || !!busy}
-                        onClick={() => {
-                          void runAction(job.id, () => actions.resumeDownload(job.id))
-                        }}
-                      >
-                        Resume
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={jobBusy || !!busy}
-                        onClick={() => {
-                          void runAction(job.id, () => actions.pauseDownload(job.id))
-                        }}
-                      >
-                        Pause
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={jobBusy || !!busy}
-                      onClick={() => {
-                        void runAction(job.id, () => actions.cancelDownload(job.id))
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </SettingsRow>
-              )
-            })
-          )}
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Library"
-          description={
-            grouped.length
-              ? `${visibleEpisodeCount} episode${visibleEpisodeCount === 1 ? '' : 's'} · ${formatBytes(visibleLibraryBytes)}`
-              : 'Episodes saved on this device.'
-          }
-        >
-          {grouped.length === 0 ? (
-            <div className="px-3.5 py-3 text-sm text-muted-foreground">
-              No downloads yet. Open a show, pick a stream, tap Save.
-            </div>
-          ) : (
-            grouped.map(([title, items]) => (
-              <LibraryShow
-                key={title}
-                title={title}
-                items={items}
-                busy={busy}
-                onPlay={(id) => {
-                  void getNative()
-                    .playLibraryItem?.(id)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : String(e)))
-                }}
-                onDelete={(ids) => {
-                  void runAction(`delete:${ids.join(',')}`, () => actions.deleteLibraryItems(ids))
-                }}
-              />
-            ))
-          )}
         </SettingsGroup>
       </div>
     </>
@@ -385,7 +373,7 @@ function LibraryShow({
 
   return (
     <div className="border-t border-border/50 first:border-t-0">
-      <div className="flex items-center gap-2 px-3.5 py-2.5">
+      <div className="flex items-center gap-2 py-2.5">
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -394,13 +382,13 @@ function LibraryShow({
         >
           {poster ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={poster} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+            <img src={poster} alt="" className="h-14 w-10 shrink-0 rounded-md object-cover" />
           ) : (
-            <div className="size-10 shrink-0 rounded-md bg-muted" />
+            <div className="h-14 w-10 shrink-0 rounded-md bg-muted" />
           )}
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{title}</div>
-            <div className="text-xs text-muted-foreground">
+            <div className="truncate text-[15px] font-medium">{title}</div>
+            <div className="text-meta">
               {items.length} episode{items.length === 1 ? '' : 's'} · {formatBytes(total)}
             </div>
           </div>
@@ -416,7 +404,7 @@ function LibraryShow({
         ? seasons.map((season) => (
             <div key={season.label}>
               {seasons.length > 1 ? (
-                <div className="px-3.5 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <div className="pb-1 pt-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   {season.label}
                 </div>
               ) : null}
@@ -426,15 +414,22 @@ function LibraryShow({
                 return (
                   <SettingsRow
                     key={item.id}
-                    label={item.episodeTitle?.trim() || `Episode ${item.episode}`}
+                    label={item.episodeTitle?.trim() ? `${item.episode} · ${item.episodeTitle}` : `Episode ${item.episode}`}
                     hint={`${formatBytes(item.size)}${
                       item.resolution ? ` · ${item.resolution}` : ''
                     }${item.sourceLabel ? ` · ${item.sourceLabel}` : ''}`}
                     showSeparator
                   >
                     <div className="flex gap-1.5">
-                      <Button size="sm" disabled={!!busy} onClick={() => onPlay(item.id)}>
-                        Play
+                      <Button
+                        size="icon"
+                        variant="secondary"
+                        className="size-11 rounded-full"
+                        disabled={!!busy}
+                        aria-label={`Play ${title} episode ${item.episode}`}
+                        onClick={() => onPlay(item.id)}
+                      >
+                        <Play className="size-4 fill-current" />
                       </Button>
                       <Button
                         size="sm"
@@ -452,7 +447,7 @@ function LibraryShow({
           ))
         : null}
       {open && items.length > 1 ? (
-        <div className="flex justify-end border-t border-border/40 px-3.5 py-2">
+        <div className="flex justify-end border-t border-border/40 py-2">
           <Button
             size="sm"
             variant="ghost"

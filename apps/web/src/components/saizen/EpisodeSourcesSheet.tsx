@@ -8,10 +8,12 @@ import {
   SheetHeader,
   SheetTitle
 } from '@/components/ui/sheet'
-import { Badge } from '@/components/ui/badge'
+import Link from 'next/link'
+import { Download, Play } from 'lucide-react'
+import { pickStreamForQuality } from '@/lib/downloads/resolve'
+import { getDownloadSettings } from '@/lib/downloads/settings'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { SourceList } from '@/components/saizen/SourceRow'
 import type { EpisodeItem } from '@/components/saizen/EpisodeRow'
 import { cn } from '@/lib/utils'
 import type { StreamCandidate } from '@saizen/shared'
@@ -30,6 +32,7 @@ export function EpisodeSourcesSheet({
   open,
   onOpenChange,
   episode,
+  minutesLeft,
   durationMin,
   streamsSearching = false,
   status,
@@ -43,6 +46,7 @@ export function EpisodeSourcesSheet({
   onOpenChange: (open: boolean) => void
   episode: EpisodeItem | null
   malId?: number | null
+  minutesLeft?: number
   durationMin?: number | null
   streamsSearching?: boolean
   status: string
@@ -52,6 +56,10 @@ export function EpisodeSourcesSheet({
   onPlayStream?: (candidate: StreamCandidate) => void
   onSaveStream?: (candidate: StreamCandidate) => void
 }) {
+  const [choice, setChoice] = useState<StreamCandidate | null>(null)
+  const current = choice && streamCandidates.includes(choice)
+    ? choice
+    : pickStreamForQuality(streamCandidates, getDownloadSettings().preferredQuality)
   const [mounted, setMounted] = useState(false)
   const [dragY, setDragY] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -80,6 +88,7 @@ export function EpisodeSourcesSheet({
       dragRef.current = null
       return
     }
+    setChoice(null)
     setDragging(false)
     dragRef.current = null
   }, [open])
@@ -87,14 +96,14 @@ export function EpisodeSourcesSheet({
   const title = episode?.title?.trim() || (episode ? `Episode ${episode.number}` : 'Episode')
   const synopsis = episode?.synopsis?.trim() || ''
   const durationLabel =
-    durationMin && durationMin > 0 ? `${durationMin} min` : null
+    minutesLeft ? `${minutesLeft} min left` : durationMin && durationMin > 0 ? `${durationMin} min` : null
 
   const overlayOpacity = Math.max(0, 1 - dragY / OVERLAY_FADE_PX)
   const sheetTransform =
     dragY > 0 || gestureExit ? `translate3d(0, ${dragY}px, 0)` : undefined
 
   function beginDrag(e: React.PointerEvent, force: boolean) {
-    if (e.button !== 0) return
+    if (e.button !== 0 || (e.target as Element).closest('button, a, label, input')) return
     const el = scrollRef.current
     if (!force && el && el.scrollTop > 0) return
     dragRef.current = {
@@ -106,7 +115,7 @@ export function EpisodeSourcesSheet({
       force
     }
     try {
-      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      e.currentTarget.setPointerCapture(e.pointerId)
     } catch {
       /* ignore */
     }
@@ -202,131 +211,67 @@ export function EpisodeSourcesSheet({
 
         <div
           ref={scrollRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+var(--safe-bottom))] [-webkit-overflow-scrolling:touch]"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 [-webkit-overflow-scrolling:touch]"
           onPointerDown={(e) => beginDrag(e, false)}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
           {episode ? (
-            <div className="space-y-4 pt-3">
-              <div className="flex gap-3">
-                <div className="relative h-24 w-40 shrink-0 overflow-hidden rounded-xl bg-muted">
-                  {episode.thumbnail ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={episode.thumbnail}
-                      alt=""
-                      className="size-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="flex size-full items-center justify-center text-sm text-muted-foreground">
-                      Ep {episode.number}
-                    </div>
+            <div className="space-y-3 pt-3">
+              {(episode.thumbnail || synopsis || durationLabel) && (
+                <div className="flex items-center gap-3">
+                  {episode.thumbnail && (
+                    <img src={episode.thumbnail} alt="" className="aspect-video w-[30%] max-w-36 shrink-0 rounded-lg object-cover" referrerPolicy="no-referrer" />
                   )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {durationLabel ? <Badge variant="secondary">{durationLabel}</Badge> : null}
+                  <div className="min-w-0 text-[0.8125rem] leading-snug text-muted-foreground">
+                    {durationLabel && <span>{durationLabel}</span>}
+                    {synopsis && <p className="line-clamp-3">{synopsis}</p>}
                   </div>
-                  {synopsis ? (
-                    <p className="text-xs leading-relaxed text-muted-foreground line-clamp-5">
-                      {synopsis}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      No synopsis available for this episode yet.
-                    </p>
-                  )}
                 </div>
-              </div>
-
-              <div className="space-y-4">
-                {status ? (
-                  <p className="rounded-lg border border-border/50 bg-muted/40 px-3 py-2 text-xs">
-                    {status}
-                  </p>
-                ) : null}
-
-                {streamCandidates.length > 0 || streamsSearching ? (
-                  <div>
-                    <h3 className="mb-2 text-sm font-semibold">Streams</h3>
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      Play now or Save for offline — from installed modules.
-                    </p>
-                    {streamCandidates.length > 0 ? (
-                      <SourceList>
-                        {streamCandidates.map((c, i) => {
-                          const moduleName = moduleNames[c.moduleId] || c.moduleId
-                          const label =
-                            c.title ||
-                            [c.quality, streamKindLabel(c.kind)].filter(Boolean).join(' · ') ||
-                            'Stream'
-                          return (
-                            <li
-                              key={`${c.moduleId}-${c.url}-${i}`}
-                              className={cn(
-                                'flex items-center gap-3 rounded-xl border border-border/60 bg-card px-3 py-2.5',
-                                'transition-colors hover:border-primary/30'
-                              )}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate text-sm font-medium leading-snug">
-                                  {label}
-                                </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                  <span>{moduleName}</span>
-                                  {c.quality ? <span>· {c.quality}</span> : null}
-                                  <Badge variant="secondary">{streamKindLabel(c.kind)}</Badge>
-                                </div>
-                              </div>
-                              {onSaveStream ? (
-                                <Button
-                                  size="lg"
-                                  variant="outline"
-                                  className="min-h-11 shrink-0 px-3"
-                                  disabled={playing}
-                                  haptic="selection"
-                                  onClick={() => onSaveStream(c)}
-                                >
-                                  Save
-                                </Button>
-                              ) : null}
-                              {onPlayStream ? (
-                                <Button
-                                  size="lg"
-                                  className="min-h-11 shrink-0 px-4"
-                                  disabled={playing}
-                                  haptic="medium"
-                                  onClick={() => onPlayStream(c)}
-                                >
-                                  Play
-                                </Button>
-                              ) : null}
-                            </li>
-                          )
-                        })}
-                      </SourceList>
-                    ) : (
-                      <div className="space-y-2">
-                        {Array.from({ length: 2 }).map((_, i) => (
-                          <Skeleton key={i} className="h-14 w-full rounded-xl" />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-
-                {showEmpty ? (
-                  <p className="text-sm text-muted-foreground">
-                    No streams found. Install modules under Settings → Modules.
-                  </p>
-                ) : null}
-              </div>
+              )}
+              {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
+              {streamsSearching && !current && <Skeleton className="h-14 rounded-lg" />}
+              {showEmpty && (
+                <Link className="flex min-h-11 items-center text-sm text-primary" href="/app/modules/" onClick={() => onOpenChange(false)}>
+                  Manage modules
+                </Link>
+              )}
+              {current && (
+                <fieldset disabled={playing}>
+                  <legend className="text-section">Choose a stream</legend>
+                  {streamCandidates.map((candidate, index) => (
+                    <label key={index} className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-border/50 py-2">
+                      <input type="radio" name="stream" className="size-4 shrink-0 accent-primary"
+                        checked={candidate === current} onChange={() => setChoice(candidate)} />
+                      <span className="min-w-0 flex-1">
+                        <strong className="block truncate text-[0.9375rem]">{moduleNames[candidate.moduleId] || candidate.moduleId}</strong>
+                        <span className="block truncate text-[0.8125rem] text-muted-foreground">
+                          {[streamKindLabel(candidate.kind), candidate.title !== candidate.quality && candidate.title, candidate.subtitle && 'Captions'].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <span className={cn('text-sm', candidate === current && 'text-primary')}>{candidate.quality}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
             </div>
           ) : null}
         </div>
+        {current && (
+          <div className="flex shrink-0 gap-2 border-t border-border/50 px-4 pt-3 pb-[calc(0.75rem+var(--safe-bottom))]">
+            {onPlayStream && (
+              <Button className="min-h-11 flex-1" disabled={playing} haptic="medium" onClick={() => onPlayStream(current)}>
+                <Play className="size-4 fill-current" />{playing ? 'Opening…' : `Play episode ${episode?.number}`}
+              </Button>
+            )}
+            {onSaveStream && (
+              <Button variant="outline" className="min-h-11" disabled={playing} onClick={() => onSaveStream(current)}>
+                <Download className="size-4" />Save
+              </Button>
+            )}
+          </div>
+        )}
       </SheetContent>
     </Sheet>
   )

@@ -1,54 +1,27 @@
-'use client'
-
-import { PageHeader, SettingsGroup, SettingsRow } from '@/components/saizen'
-import { Badge } from '@/components/ui/badge'
+import Link from 'next/link'
+import { Activity, ChevronLeft, HardDrive } from 'lucide-react'
+import { PageHeader } from '@/components/saizen'
 import { Button } from '@/components/ui/button'
-import { HardDrive, Activity, Users } from 'lucide-react'
 
 export default function ClientPage() {
   return (
     <>
-      <PageHeader
-        title="Torrent client"
-        dense
-        description="Live torrentInfo / peer stats will appear here while streaming."
-        action={
-          <Button variant="outline" size="sm" className="min-h-9" disabled>
-            Refresh
-          </Button>
-        }
-      />
-
-      <div className="mb-5 grid grid-cols-3 gap-2">
-        {[
-          { label: 'Peers', value: '—', icon: Users },
-          { label: 'Speed', value: '—', icon: Activity },
-          { label: 'Buffered', value: '—', icon: HardDrive }
-        ].map((stat) => {
-          const Icon = stat.icon
-          return (
-            <div
-              key={stat.label}
-              className="rounded-xl border border-border/60 bg-card px-3 py-3"
-            >
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Icon className="size-3.5" />
-                {stat.label}
-              </div>
-              <div className="mt-1 text-lg font-semibold tabular-nums">{stat.value}</div>
-            </div>
-          )
-        })}
-      </div>
-
-      <SettingsGroup title="Active transfers" description="No session yet — play a source to populate.">
-        <SettingsRow label="Session" hint="Idle">
-          <Badge variant="secondary">None</Badge>
-        </SettingsRow>
-        <SettingsRow label="Piece store" hint="Disk-backed cache" showSeparator>
-          <Badge variant="outline">Ready</Badge>
-        </SettingsRow>
-      </SettingsGroup>
+      <Link href="/app/settings/" className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
+        <ChevronLeft className="size-4" /> Settings
+      </Link>
+      <PageHeader title="Torrent client" dense />
+      <section className="mx-auto flex max-w-sm flex-col items-center gap-3 py-16 text-center">
+        <Activity className="size-7 text-muted-foreground" />
+        <h2 className="text-section">Transfer details unavailable</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          This page can’t show live torrent activity yet. You can still check download progress and play saved episodes.
+        </p>
+        <Button asChild className="mt-2 min-h-11">
+          <Link href="/app/downloads/">
+            <HardDrive /> Open downloads
+          </Link>
+        </Button>
+      </section>
     </>
   )
 }

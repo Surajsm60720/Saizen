@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Play } from 'lucide-react'
-import { displayTitle, stripHtml, type AnimeMedia } from '@/lib/anilist'
-import { Button } from '@/components/ui/button'
+import { usePathname } from 'next/navigation'
+import { ChevronRight, Pause, Play } from 'lucide-react'
+import { displayTitle, type AnimeMedia } from '@/lib/anilist'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
@@ -33,6 +33,8 @@ export function HeroCarousel({
   items: AnimeMedia[]
   intervalMs?: number
 }) {
+  const [paused, setPaused] = useState(false)
+  const visible = usePathname() === '/'
   const slides = items.slice(0, 8)
   const [index, setIndex] = useState(0)
 
@@ -45,12 +47,13 @@ export function HeroCarousel({
   }, [slides.length])
 
   useEffect(() => {
-    if (slides.length <= 1) return
+    if (!visible || slides.length <= 1 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const id = window.setInterval(() => {
+      if (document.hidden) return
       setIndex((i) => (i + 1) % slides.length)
     }, intervalMs)
     return () => window.clearInterval(id)
-  }, [slides.length, intervalMs])
+  }, [slides.length, intervalMs, paused, visible])
 
   const featured = slides[index] ?? slides[0]
   if (!featured) return null
@@ -60,26 +63,29 @@ export function HeroCarousel({
   return (
     <section className="relative overflow-hidden">
       {/* Full-bleed under the fixed header — no letterbox bars */}
-      <div className="relative h-[min(70vh,620px)] min-h-[380px] w-full sm:h-[min(72vh,660px)]">
+      <div className="relative h-[clamp(19rem,43svh,29rem)] w-full sm:h-[clamp(16rem,48svh,26rem)]">
         {slides.map((media, i) => {
           const src = heroPosterSrc(media)
           return (
             <div
               key={media.id}
               className={cn(
-                'absolute inset-0 transition-opacity duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+                'absolute inset-0 transition-opacity duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
                 i === index ? 'opacity-100' : 'opacity-0'
               )}
               aria-hidden={i !== index}
             >
               {src ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={src}
-                  alt=""
-                  draggable={false}
-                  className="size-full object-cover object-[center_18%]"
-                />
+                <picture>
+                  {media.bannerImage && <source media="(min-width: 640px)" srcSet={media.bannerImage} />}
+                  <img
+                    src={src}
+                    alt=""
+                    draggable={false}
+                    fetchPriority={i === 0 ? 'high' : 'auto'}
+                    className="size-full object-cover object-[center_32%] sm:object-center"
+                  />
+                </picture>
               ) : (
                 <div className="size-full bg-background" />
               )}
@@ -87,82 +93,43 @@ export function HeroCarousel({
           )
         })}
 
-        {/* Light top wash for status bar / brand — not a black band */}
-        <div className="absolute inset-x-0 top-0 z-[1] h-[18%] bg-gradient-to-b from-background/35 to-transparent" />
-
-        {/* Bottom fade into page content */}
-        <div className="absolute inset-x-0 bottom-0 z-[1] h-[38%] bg-gradient-to-t from-background via-background/50 to-transparent" />
-
-        <div
-          className="absolute inset-x-0 bottom-0 z-[2] flex flex-col justify-end px-4 pb-4 sm:px-5 sm:pb-5"
-          style={{
-            paddingTop: 'calc(var(--safe-top) + 4.75rem)'
-          }}
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-black/10 to-black/50" />
+        <Link
+          href={`/app/anime/?id=${featured.id}`}
+          scroll={false}
+          onClick={() => rememberCurrentScroll()}
+          onFocus={() => setPaused(true)}
+          className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-background via-transparent to-transparent px-4 pb-12 sm:px-5"
         >
-          <h1
-            key={featured.id}
-            className="text-hero-title max-w-[16ch] sm:max-w-[20ch]"
-            title={displayTitle(featured)}
-          >
-            {name}
-          </h1>
-          <p className="mt-2 text-sm text-white/70">
-            {[
-              featured.averageScore != null ? `${featured.averageScore}%` : null,
-              featured.format,
-              featured.genres?.[0]
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          <p className="mt-2 max-w-md text-xs leading-relaxed text-white/65 line-clamp-2 sm:text-sm">
-            {stripHtml(featured.description) || 'Pick a title. Stream episode-by-episode.'}
-          </p>
-          <div className="mt-3.5 flex flex-wrap items-center gap-2.5 saizen-enter">
-            <Button asChild size="lg" className="min-h-10 gap-2 px-4" haptic="medium">
-              <Link
-                href={`/app/anime/?id=${featured.id}`}
-                scroll={false}
-                draggable={false}
-                onClick={() => rememberCurrentScroll()}
-              >
-                <Play className="size-4 fill-current" />
-                Watch now
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg" className="min-h-10 px-4" haptic="selection">
-              <Link
-                href="/app/search/"
-                replace
-                scroll={false}
-                draggable={false}
-                onClick={() => rememberCurrentScroll()}
-              >
-                Browse
-              </Link>
-            </Button>
+          <h1 className="text-hero-title max-w-[24ch] line-clamp-2 text-balance text-white" title={displayTitle(featured)}>{name}</h1>
+          <div className="mt-1.5 flex items-center gap-2 truncate text-sm text-white/85">
+            {[featured.seasonYear, featured.genres?.[0], featured.episodes ? `${featured.episodes} episodes` : featured.format, featured.averageScore ? `${featured.averageScore}%` : null].filter(Boolean).join(' · ')}
+            <ChevronRight className="size-4" />
           </div>
-
-          {slides.length > 1 ? (
-            <div className="mt-3 flex gap-1.5">
-              {slides.map((media, i) => (
-                <button
-                  key={media.id}
-                  type="button"
-                  aria-label={`Show ${displayTitle(media)}`}
-                  onClick={() => {
-                    hapticPress('selection')
-                    setIndex(i)
-                  }}
-                  className={cn(
-                    'h-1 rounded-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                    i === index ? 'w-5 bg-primary' : 'w-1.5 bg-white/30'
-                  )}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
+        </Link>
+        {slides.length > 1 && (
+          <div className="absolute inset-x-3 bottom-0 flex items-center">
+            {slides.map((media, i) => (
+              <button
+                key={media.id}
+                type="button"
+                aria-label={`Show ${displayTitle(media)}`}
+                aria-pressed={i === index}
+                onClick={() => {
+                  hapticPress('selection')
+                  setPaused(true)
+                  setIndex(i)
+                }}
+                className="flex h-11 w-8 items-center justify-center"
+              >
+                <span className={cn('h-1 w-6 rounded-full', i === index ? 'bg-primary' : 'bg-white/30')} />
+              </button>
+            ))}
+            <button type="button" className="ml-auto grid size-11 place-items-center motion-reduce:hidden" onClick={() => setPaused(!paused)} aria-label={paused ? 'Start slideshow' : 'Pause slideshow'}>
+              {paused ? <Play className="size-4" /> : <Pause className="size-4" />}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   )

@@ -254,7 +254,7 @@ export function ListEditSheet({
             {isNew ? 'Add to list' : 'Edit list entry'}
           </SheetTitle>
           <SheetDescription>
-            Values come from your AniList / MAL entry — Save only writes what you set here
+            {media?.title.english || media?.title.romaji || 'Anime'}{totalEpisodes ? ` · ${totalEpisodes} episodes` : ''}
           </SheetDescription>
         </SheetHeader>
 
@@ -348,12 +348,15 @@ export function ListEditSheet({
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            {entryId || idMal || mediaId ? (
+            {!isNew && ready ? (
               <Button
                 type="button"
-                variant="destructive"
-                disabled={saving || (!ready && !entryId && !idMal)}
-                onClick={() => void onDelete()}
+                variant="ghost"
+                className="mr-auto min-h-11 text-destructive"
+                disabled={saving}
+                onClick={() => {
+                  if (window.confirm('Remove this entry from your connected lists and Continue watching?')) void onDelete()
+                }}
               >
                 Delete
               </Button>
@@ -369,10 +372,10 @@ export function ListEditSheet({
             <Button
               type="button"
               disabled={saving || !ready}
-              className="bg-white text-black hover:bg-white/90"
+              className="min-h-11 flex-1"
               onClick={() => void onSave()}
             >
-              {saving ? 'Saving…' : 'Save Changes'}
+              {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </div>
         </div>

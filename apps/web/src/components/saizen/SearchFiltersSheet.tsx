@@ -136,9 +136,9 @@ export function SearchFiltersSheet({
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        <SheetHeader className="mb-3 text-left">
+        <SheetHeader className="mb-1 text-left">
           <SheetTitle className="text-page-title">Filters</SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground">
+          <SheetDescription className="sr-only">
             Narrow results by genre, year, format, status, and more.
           </SheetDescription>
         </SheetHeader>
@@ -177,7 +177,7 @@ export function SearchFiltersSheet({
               ))}
             </select>
             {genresError ? (
-              <p className="text-[11px] text-destructive">{genresError}</p>
+              <p className="text-xs text-destructive">{genresError}</p>
             ) : null}
             {draft.genres.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
@@ -186,12 +186,12 @@ export function SearchFiltersSheet({
                     key={g}
                     type="button"
                     onClick={() => removeGenre(g)}
-                    className="outline-none"
+                    className="min-h-10"
                     aria-label={`Remove genre ${g}`}
                   >
                     <Badge
                       variant="outline"
-                      className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground"
+                      className="gap-1 rounded-full border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-foreground"
                     >
                       {g}
                       <X className="size-3 opacity-70" />
@@ -358,14 +358,14 @@ export function SearchFiltersSheet({
               ))}
             </select>
             {!listFilterEnabled ? (
-              <p className="text-[11px] text-muted-foreground">
-                Sign in with AniList in Settings to filter by list membership.
+              <p className="text-xs text-muted-foreground">
+                Sign in with AniList to filter by your list.
               </p>
             ) : null}
           </div>
         </div>
 
-        <div className="mt-5 flex gap-2">
+        <div className="sticky bottom-0 mt-4 flex gap-2 bg-card pt-3">
           <Button
             type="button"
             variant="outline"

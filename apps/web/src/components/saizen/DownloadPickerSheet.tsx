@@ -9,7 +9,7 @@ import {
   SheetTitle
 } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Check } from 'lucide-react'
 import type { EpisodeItem } from '@/components/saizen/EpisodeRow'
 import type { DownloadQuality } from '@saizen/shared'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ export function DownloadPickerSheet({
   onOpenChange,
   episodes,
   selectedNumbers,
+  unavailable,
   preferredQuality,
   onConfirm,
   busy
@@ -29,30 +30,32 @@ export function DownloadPickerSheet({
   onOpenChange: (open: boolean) => void
   episodes: EpisodeItem[]
   selectedNumbers: number[]
+  unavailable: ReadonlySet<number>
   preferredQuality: DownloadQuality
   onConfirm: (episodes: EpisodeItem[]) => void
   busy?: boolean
 }) {
   const aired = useMemo(() => episodes.filter((e) => !e.unreleased), [episodes])
   const maxEp = aired[aired.length - 1]?.number ?? 1
-  const [mode, setMode] = useState<DownloadPickerMode>('all')
+  const [mode, setMode] = useState<DownloadPickerMode>(selectedNumbers.length ? 'selected' : 'pick')
   const [from, setFrom] = useState(1)
   const [to, setTo] = useState(maxEp)
   const [picked, setPicked] = useState<Set<number>>(new Set())
 
+  const eligible = useMemo(() => aired.filter((ep) => !unavailable.has(ep.number)), [aired, unavailable])
   const preview = useMemo(() => {
-    if (mode === 'all') return aired
+    if (mode === 'all') return eligible
     if (mode === 'selected') {
       const set = new Set(selectedNumbers)
-      return aired.filter((e) => set.has(e.number))
+      return eligible.filter((e) => set.has(e.number))
     }
     if (mode === 'range') {
       const lo = Math.min(from, to)
       const hi = Math.max(from, to)
-      return aired.filter((e) => e.number >= lo && e.number <= hi)
+      return eligible.filter((e) => e.number >= lo && e.number <= hi)
     }
-    return aired.filter((e) => picked.has(e.number))
-  }, [mode, aired, selectedNumbers, from, to, picked])
+    return eligible.filter((e) => picked.has(e.number))
+  }, [mode, eligible, selectedNumbers, from, to, picked])
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -62,27 +65,29 @@ export function DownloadPickerSheet({
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <SheetHeader className="shrink-0 border-b border-border/50 pb-3">
-          <SheetTitle className="text-page-title pr-10">Download</SheetTitle>
+          <SheetTitle className="text-page-title pr-10">Download episodes</SheetTitle>
           <SheetDescription>
-            {preferredQuality} · picks the closest CDN stream from installed modules
+            {preferredQuality} preferred · Saved and queued episodes are excluded.
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 pb-[calc(1rem+var(--safe-bottom))]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                ['all', 'All aired'],
+                ['pick', 'Choose episodes'],
                 ['range', 'Episode range'],
                 ['selected', `Selected (${selectedNumbers.length})`],
-                ['pick', 'Pick episodes']
+                ['all', 'All available']
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
+                disabled={id === 'selected' && !selectedNumbers.length}
+                aria-pressed={mode === id}
                 onClick={() => setMode(id)}
                 className={cn(
-                  'rounded-xl border px-3 py-2.5 text-left text-sm font-medium',
+                  'min-h-11 rounded-lg border px-3 py-2 disabled:opacity-45 text-left text-sm font-medium',
                   mode === id
                     ? 'border-primary/50 bg-primary/10 text-foreground'
                     : 'border-border/60 bg-card text-muted-foreground'
@@ -121,13 +126,16 @@ export function DownloadPickerSheet({
           ) : null}
 
           {mode === 'pick' ? (
-            <ul className="mt-4 max-h-56 space-y-1 overflow-y-auto">
+            <ul className="mt-3 divide-y divide-border/50">
               {aired.map((ep) => {
-                const on = picked.has(ep.number)
+                const skip = unavailable.has(ep.number)
+                const on = !skip && picked.has(ep.number)
                 return (
                   <li key={ep.number}>
                     <button
                       type="button"
+                      disabled={skip}
+                      aria-pressed={on}
                       onClick={() => {
                         setPicked((prev) => {
                           const next = new Set(prev)
@@ -137,15 +145,19 @@ export function DownloadPickerSheet({
                         })
                       }}
                       className={cn(
-                        'flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm',
-                        on ? 'border-primary/40 bg-primary/10' : 'border-transparent bg-muted/30'
+                        'flex min-h-12 w-full items-center gap-2 rounded-lg border px-2 py-2 text-left text-sm disabled:opacity-60',
+                        on ? 'border-primary/40 bg-primary/10' : 'border-transparent'
                       )}
                     >
-                      <span>
-                        Ep {ep.number}
-                        <span className="ml-2 text-muted-foreground">{ep.title}</span>
+                      {ep.thumbnail && <img src={ep.thumbnail} alt="" loading="lazy" className="aspect-video w-16 rounded object-cover" />}
+                      <span className="min-w-0 flex-1">
+                        {ep.title === `Episode ${ep.number}` ? ep.title : `${ep.number} · ${ep.title}`}
                       </span>
-                      {on ? <Badge variant="secondary">On</Badge> : null}
+                      {skip ? <span className="text-xs">Saved or queued</span> : (
+                        <span className={cn('grid size-5 shrink-0 place-items-center rounded border', on && 'bg-primary text-primary-foreground')}>
+                          {on && <Check className="size-4" />}
+                        </span>
+                      )}
                     </button>
                   </li>
                 )
@@ -153,15 +165,17 @@ export function DownloadPickerSheet({
             </ul>
           ) : null}
 
-          <p className="mt-4 text-sm text-muted-foreground">
-            {preview.length} episode{preview.length === 1 ? '' : 's'} will be queued.
+        </div>
+        <div className="shrink-0 border-t border-border/50 px-4 pt-3 pb-[calc(1rem+var(--safe-bottom))]">
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {eligible.length ? `${preview.length} of ${eligible.length} available episodes selected` : 'No episodes available to download'}
           </p>
           <Button
             className="mt-3 w-full min-h-11"
             disabled={busy || preview.length === 0}
             onClick={() => onConfirm(preview)}
           >
-            {busy ? 'Queuing…' : `Download ${preview.length}`}
+            {busy ? 'Queuing…' : 'Queue downloads'}
           </Button>
         </div>
       </SheetContent>

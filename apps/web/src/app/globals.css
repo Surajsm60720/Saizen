@@ -324,7 +324,7 @@
   }
 
   a {
-    @apply text-primary no-underline;
+    @apply text-foreground no-underline;
     -webkit-touch-callout: none;
     -webkit-user-drag: none;
     user-select: none;
@@ -445,12 +445,12 @@
 }
 
 @utility saizen-enter {
-  animation: saizen-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: saizen-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @utility saizen-stagger {
   & > * {
-    animation: saizen-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: saizen-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   & > *:nth-child(1) {
     animation-delay: 0ms;
@@ -484,7 +484,7 @@
 @keyframes saizen-enter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -522,4 +522,16 @@
 [data-sonner-toaster][dir="rtl"] [data-sonner-toast][data-styled="true"] [data-close-button] {
   right: auto;
   left: 8px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--muted);
+}
+progress::-webkit-progress-value {
+  background: var(--primary);
 }

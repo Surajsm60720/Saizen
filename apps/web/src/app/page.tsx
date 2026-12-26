@@ -9,6 +9,9 @@ import {
   displayTitle,
   type AnimeMedia
 } from '@/lib/anilist'
+import { usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { getWatchSettings } from '@/lib/watch/settings'
 import { subscribeAuthChanged } from '@/lib/auth'
 import { whenBridgeReady } from '@/lib/native/ready'
 import {
@@ -40,7 +43,7 @@ function RailSkeleton() {
   return (
     <div className="mt-4 flex gap-3.5 overflow-hidden">
       {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="min-w-[10rem] space-y-2">
+        <div key={i} className="min-w-[6.5rem] space-y-2">
           <Skeleton className="aspect-[2/3] w-full rounded-xl" />
           <Skeleton className="h-4 w-[80%]" />
           <Skeleton className="h-3 w-1/2" />
@@ -63,6 +66,15 @@ export default function HomePage() {
   const [topGenres, setTopGenres] = useState<string[]>([])
   const [anilistOn, setAnilistOn] = useState(false)
   const [listLoading, setListLoading] = useState(false)
+  const pathname = usePathname()
+  const [showContinue, setShowContinue] = useState(true)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (pathname === '/') {
+      setShowContinue(getWatchSettings().continueWatchingEnabled)
+      setContinueWatching(listContinueWatching())
+    }
+  }, [pathname])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [incognito, setIncognito] = useState(false)
@@ -105,7 +117,7 @@ export default function HomePage() {
       if (showSkeleton) setListLoading(true)
       try {
         const result = await refreshHomePersonalizationSWR()
-        if (cancelled) return
+        if (cancelled || isIncognitoMode()) return
         setAnilistOn(result.anilistOn)
         setContinueWatching(result.continueWatching)
         setRelated(result.related)
@@ -122,6 +134,7 @@ export default function HomePage() {
       setContinueWatching(entries)
     })
     const unsubHome = subscribeHomeSnapshot((snap) => {
+      if (isIncognitoMode()) return
       if (snap.continueWatching) setContinueWatching(snap.continueWatching)
       if (snap.related) setRelated(snap.related)
       if (snap.genrePicks) setGenrePicks(snap.genrePicks)
@@ -138,7 +151,7 @@ export default function HomePage() {
     setTrending(initial.trending)
     setSeasonal(initial.seasonal)
     setAllTime(initial.allTime)
-    setContinueWatching(initial.continueWatching)
+    setContinueWatching(isIncognitoMode() ? listContinueWatching() : initial.continueWatching)
     setRelated(initial.related)
     setGenrePicks(initial.genrePicks)
     setTopGenres(initial.topGenres)
@@ -147,7 +160,7 @@ export default function HomePage() {
 
     // Keep-alive / back-nav: skip public refetch, but always (re)check personalization
     // after the bridge — isHomeFresh used to skip this and left rails empty until Settings.
-    if (isHomeFresh()) {
+    if (!attempt && isHomeFresh()) {
       setLoading(false)
       void whenBridgeReady().then(() => applyPersonal())
       return () => {
@@ -196,7 +209,7 @@ export default function HomePage() {
       unsubHome()
       unsubAuth()
     }
-  }, [])
+  }, [attempt])
 
   const heroItems = useMemo(() => {
     const contIds = incognito
@@ -215,7 +228,7 @@ export default function HomePage() {
   return (
     <div>
       {loading ? (
-        <div className="relative h-[min(70vh,620px)] min-h-[380px] overflow-hidden bg-background">
+        <div className="relative h-[clamp(19rem,43svh,29rem)] sm:h-[clamp(16rem,48svh,26rem)] overflow-hidden bg-background">
           <div
             className="absolute inset-x-0 bottom-0 flex flex-col justify-end px-4 pb-6 sm:px-5"
             style={{ paddingTop: 'calc(var(--safe-top) + 4.75rem)' }}
@@ -229,7 +242,19 @@ export default function HomePage() {
       )}
 
       <div className="px-4 pt-0 sm:px-5">
-        {error ? <p className="mb-4 text-sm text-destructive">{error}</p> : null}
+        {error && (
+          <div role="alert" className="pt-[calc(var(--safe-top)+3rem)]">
+            <h2 className="text-section">Can’t refresh Home</h2>
+            <div className="flex gap-5 text-sm">
+              <button className="min-h-11 text-primary" onClick={() => {
+                setLoading(true)
+                setError('')
+                setAttempt((v) => v + 1)
+              }}>Try again</button>
+              <Link href="/app/downloads/" className="flex min-h-11 items-center">Open downloads</Link>
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <>
@@ -248,13 +273,13 @@ export default function HomePage() {
               ) : (
                 <HomePlaceholderRail
                   title="Incognito"
-                  description="Nothing here is tracked on AniList, MAL, or your main Home. Session resume clears when you leave Incognito."
+                  description="Your session ends when you turn off Incognito."
                   ctaHref="/app/search/"
-                  ctaLabel="Find something to watch"
+                  ctaLabel="Browse"
                   className="!mt-4"
                 />
               )
-            ) : continueWatching.length > 0 ? (
+            ) : !showContinue ? null : continueWatching.length > 0 ? (
               <PosterRail title="Continue watching" className="!mt-4">
                 {continueWatching.map((entry) => (
                   <ContinueCard key={entry.anilistId} entry={entry} />
@@ -263,27 +288,19 @@ export default function HomePage() {
             ) : (
               <HomePlaceholderRail
                 title="Continue watching"
-                description={
-                  anilistOn
-                    ? 'No CURRENT shows on your AniList yet — start watching or mark something as watching.'
-                    : 'Titles you start will show up here so you can jump back into the next episode.'
-                }
-                ctaHref={anilistOn ? '/app/search/' : '/app/settings/'}
-                ctaLabel={anilistOn ? 'Find something to watch' : 'Connect AniList'}
+                description="Your next episode will appear here."
+                ctaHref="/app/search/"
+                ctaLabel="Browse"
                 className="!mt-4"
               />
             )}
 
             <PosterRail
-              title={`Popular · ${seasonLabel}`}
+              title="Trending now"
               viewMoreHref="/app/search/"
-              viewMorePreset={{
-                season: seasonInfo.season,
-                seasonYear: seasonInfo.year,
-                sort: 'POPULARITY_DESC'
-              }}
+              viewMorePreset={{ sort: 'TRENDING_DESC' }}
             >
-              {seasonal.map((media) => (
+              {trending.map((media) => (
                 <PosterCard
                   key={media.id}
                   size="lg"
@@ -298,11 +315,15 @@ export default function HomePage() {
             </PosterRail>
 
             <PosterRail
-              title="Trending now"
+              title={`Popular · ${seasonLabel}`}
               viewMoreHref="/app/search/"
-              viewMorePreset={{ sort: 'TRENDING_DESC' }}
+              viewMorePreset={{
+                season: seasonInfo.season,
+                seasonYear: seasonInfo.year,
+                sort: 'POPULARITY_DESC'
+              }}
             >
-              {trending.map((media) => (
+              {seasonal.map((media) => (
                 <PosterCard
                   key={media.id}
                   size="lg"
@@ -333,17 +354,6 @@ export default function HomePage() {
                   />
                 ))}
               </PosterRail>
-            ) : !incognito ? (
-              <HomePlaceholderRail
-                title="Prequels & sequels"
-                description={
-                  anilistOn
-                    ? 'No related titles found from your list yet. Add more CURRENT/COMPLETED shows on AniList.'
-                    : 'When AniList is connected, we’ll surface prequels and sequels for shows on your list.'
-                }
-                ctaHref="/app/settings/"
-                ctaLabel={anilistOn ? 'Refresh after updating list' : 'Connect AniList'}
-              />
             ) : null}
 
             {!incognito && listLoading && genrePicks.length === 0 ? (
@@ -371,21 +381,16 @@ export default function HomePage() {
                   />
                 ))}
               </PosterRail>
-            ) : !incognito ? (
+            ) : !incognito && !anilistOn ? (
               <HomePlaceholderRail
-                title="For your genres"
-                description={
-                  anilistOn
-                    ? 'Need a few scored genres on your AniList list to personalize this rail.'
-                    : 'Personalized genre picks land here after AniList sync — based on what you watch most.'
-                }
-                ctaHref="/app/settings/"
-                ctaLabel={anilistOn ? 'Open Settings' : 'Connect AniList'}
+                title="From your list"
+                description="Connect AniList or MyAnimeList for sequels and recommendations."
+                ctaLabel="Accounts"
               />
             ) : null}
 
             <PosterRail
-              title="Popular of all time"
+              title="Top rated"
               viewMoreHref="/app/search/"
               viewMorePreset={{ sort: 'SCORE_DESC' }}
             >

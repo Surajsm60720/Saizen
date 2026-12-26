@@ -7,7 +7,7 @@ import { PageHeader, SettingsGroup, SettingsRow } from '@/components/saizen'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { ChevronRight } from 'lucide-react'
+import { Blocks, ChevronRight, Download, Palette, Shield, History, SlidersHorizontal, UserRound } from 'lucide-react'
 import {
   getWatchSettings,
   setWatchSettings,
@@ -178,23 +178,12 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        description="Sign in with your AniList or MAL account — Saizen handles the rest."
-      />
-
-      <div className="space-y-7">
-        <SettingsGroup
-          title="Incognito"
-          description="Watch and save without touching AniList, MAL, or your main Home. Session resume clears when you leave."
-        >
+      <PageHeader title="Settings" dense />
+      <div className="space-y-6">
+        <SettingsGroup>
           <SettingsRow
-            label="Incognito Mode"
-            hint={
-              incognito
-                ? 'On — lists and Home stay clean'
-                : 'Off — normal tracking resumes'
-            }
+            label="Incognito"
+            hint={incognito ? 'History and list sync paused' : 'Pause history and list sync'}
           >
             <Switch
               checked={incognito}
@@ -210,270 +199,212 @@ export default function SettingsPage() {
               aria-label="Incognito Mode"
             />
           </SettingsRow>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Adult content"
-          description="NSFW sources, Adult tab, and adult downloads. Off = hidden on disk but the app pretends they do not exist."
-        >
-          <Link
-            href="/app/adult/settings/"
-            scroll={false}
-            onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
-          >
-            <div className="min-w-0">
-              <div className="text-sm font-medium">Adult settings</div>
-              <div className="text-xs text-muted-foreground">
-                {adultMode
-                  ? 'On — manage sources & primary module'
-                  : 'Off — open to enable Adult Mode'}
-              </div>
-            </div>
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="text-xs text-muted-foreground">{adultMode ? 'On' : 'Off'}</span>
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </span>
-          </Link>
-        </SettingsGroup>
-
-        <SettingsGroup title="Appearance" description="Accent color and liquid-glass intensity.">
-          <Link
-            href="/app/appearance/"
-            scroll={false}
-            onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
-          >
-            <div className="min-w-0">
-              <div className="text-sm font-medium">Color & glass</div>
-              <div className="text-xs text-muted-foreground">
-                Presets, color wheel, and tab bar transparency
-              </div>
-            </div>
-            <span className="flex shrink-0 items-center gap-2">
-              <span
-                className="size-6 rounded-md ring-1 ring-border"
-                style={{ backgroundColor: 'var(--primary)' }}
-                aria-hidden
-              />
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </span>
-          </Link>
-        </SettingsGroup>
-
-        <SettingsGroup title="Playback" description="Defaults for the native and web players.">
-          <SettingsRow
-            label="Auto-skip openings & endings"
-            hint="Uses AniSkip timestamps when available"
-          >
-            <Switch
-              checked={settings.autoSkipOpEd}
-              onCheckedChange={(v) => patch({ autoSkipOpEd: v })}
-              aria-label="Auto-skip openings and endings"
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Gesture seek"
-            hint="Double / triple tap left or right on the video"
-            showSeparator
-          >
-            <Switch
-              checked={settings.gestureSeekEnabled}
-              onCheckedChange={(v) => patch({ gestureSeekEnabled: v })}
-              aria-label="Gesture seek"
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Double-tap seek"
-            hint={`${settings.doubleTapSeekSec}s`}
-            showSeparator
-          >
-            <input
-              type="range"
-              min={5}
-              max={30}
-              step={1}
-              value={settings.doubleTapSeekSec}
-              onChange={(e) => patch({ doubleTapSeekSec: Number(e.target.value) })}
-              disabled={!settings.gestureSeekEnabled}
-              className="w-28 accent-[var(--primary)] disabled:opacity-40"
-              aria-label="Double-tap seek seconds"
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Triple-tap seek"
-            hint={settings.tripleTapSeekSec === 0 ? 'Off' : `${settings.tripleTapSeekSec}s`}
-            showSeparator
-          >
-            <input
-              type="range"
-              min={0}
-              max={90}
-              step={10}
-              value={settings.tripleTapSeekSec}
-              onChange={(e) => patch({ tripleTapSeekSec: Number(e.target.value) })}
-              disabled={!settings.gestureSeekEnabled}
-              className="w-28 accent-[var(--primary)] disabled:opacity-40"
-              aria-label="Triple-tap seek seconds"
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Autoplay next"
-            hint="When an episode ends, open the next episode’s sources"
-            showSeparator
-          >
-            <Switch
-              checked={settings.autoplayNext}
-              onCheckedChange={(v) => patch({ autoplayNext: v })}
-              aria-label="Autoplay next episode sources"
-            />
-          </SettingsRow>
-          <SettingsRow label="Default quality" hint="Play ranking + download auto-pick" showSeparator>
-            <select
-              value={quality}
-              onChange={(e) => {
-                const q = e.target.value as DownloadQuality
-                setQuality(q)
-                setDownloadSettings({ preferredQuality: q })
-              }}
-              className="h-11 rounded-lg border border-border/60 bg-background px-2.5 py-1 text-base"
-              aria-label="Default quality"
-            >
-              {(['2160p', '1080p', '720p', '480p'] as const).map((q) => (
-                <option key={q} value={q}>
-                  {q}
-                </option>
-              ))}
-            </select>
-          </SettingsRow>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Watch progress"
-          description="Local tracking. Connected lists update when you hit the mark-watched threshold."
-        >
-          <SettingsRow label="Continue watching" hint="Show resume rail on Home">
-            <Switch
-              checked={settings.continueWatchingEnabled}
-              onCheckedChange={(v) => patch({ continueWatchingEnabled: v })}
-              aria-label="Continue watching"
-            />
-          </SettingsRow>
-          <SettingsRow
-            label="Mark watched at"
-            hint={`${settings.markWatchedAtPercent}% of the episode`}
-            showSeparator
-          >
-            <div className="flex items-center gap-2">
-              <input
-                type="range"
-                min={70}
-                max={100}
-                step={5}
-                value={settings.markWatchedAtPercent}
-                onChange={(e) =>
-                  patch({ markWatchedAtPercent: Number(e.target.value) })
-                }
-                className="w-28 accent-[var(--primary)]"
-                aria-label="Mark watched percentage"
-              />
-              <span className="w-10 text-right text-sm tabular-nums text-muted-foreground">
-                {settings.markWatchedAtPercent}%
+          <details className="group border-t border-border/60">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 text-[15px] [&::-webkit-details-marker]:hidden">
+              <UserRound className="size-4 text-muted-foreground" />
+              Accounts &amp; sync
+              <span className="ml-auto text-meta">
+                {[anilistOn && 'AniList', malOn && 'MAL'].filter(Boolean).join(' · ') || 'Signed out'}
               </span>
-            </div>
-          </SettingsRow>
+              <ChevronRight className="size-4 text-muted-foreground group-open:rotate-90" />
+            </summary>
+            <SettingsGroup description={!isApp ? 'Sign in from the iOS app.' : undefined}>
+              <SettingsRow
+                label="AniList"
+                hint={anilistOn ? 'Signed in' : !canAnilist ? 'Sign-in unavailable' : undefined}
+              >
+                {anilistOn ? (
+                  <Button size="sm" variant="outline" onClick={() => void onDisconnectAnilist()}>
+                    Sign out
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={busy === 'anilist' || !canAnilist || !isApp}
+                    onClick={() => void onConnectAnilist()}
+                  >
+                    {busy === 'anilist' ? '…' : 'Sign in'}
+                  </Button>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                label="MyAnimeList"
+                hint={malOn ? 'Signed in' : !canMal ? 'Sign-in unavailable' : undefined}
+                showSeparator
+              >
+                {malOn ? (
+                  <Button size="sm" variant="outline" onClick={() => void onDisconnectMal()}>
+                    Sign out
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={busy === 'mal' || !canMal || !isApp}
+                    onClick={() => void onConnectMal()}
+                  >
+                    {busy === 'mal' ? '…' : 'Sign in'}
+                  </Button>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                label="Refresh list sync"
+                hint="Update episodes and Home from AniList"
+                showSeparator
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy === 'refresh' || !anilistOn}
+                  onClick={() => void onRefreshListSync()}
+                >
+                  {busy === 'refresh' ? '…' : 'Refresh'}
+                </Button>
+              </SettingsRow>
+            </SettingsGroup>
+          </details>
         </SettingsGroup>
 
-        <SettingsGroup
-          title="Accounts"
-          description={
-            isApp
-              ? 'Sign in with your own AniList / MAL account to sync watch progress.'
-              : 'Sign-in requires the iOS app.'
-          }
-        >
-          <SettingsRow
-            label="AniList"
-            hint={anilistOn ? 'Signed in' : 'Sign in with your AniList account'}
-          >
-            {anilistOn ? (
-              <Button size="sm" variant="outline" onClick={() => void onDisconnectAnilist()}>
-                Sign out
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                disabled={busy === 'anilist' || !canAnilist || !isApp}
-                onClick={() => void onConnectAnilist()}
-              >
-                {busy === 'anilist' ? '…' : 'Sign in'}
-              </Button>
-            )}
-          </SettingsRow>
-          <SettingsRow
-            label="MyAnimeList"
-            hint={malOn ? 'Signed in' : 'Sign in with your MAL account'}
-            showSeparator
-          >
-            {malOn ? (
-              <Button size="sm" variant="outline" onClick={() => void onDisconnectMal()}>
-                Sign out
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                disabled={busy === 'mal' || !canMal || !isApp}
-                onClick={() => void onConnectMal()}
-              >
-                {busy === 'mal' ? '…' : 'Sign in'}
-              </Button>
-            )}
-          </SettingsRow>
-          <SettingsRow
-            label="Refresh list sync"
-            hint="Pull AniList progress into episode marks / Home rails"
-            showSeparator
-          >
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy === 'refresh' || !anilistOn}
-              onClick={() => void onRefreshListSync()}
-            >
-              {busy === 'refresh' ? '…' : 'Refresh'}
-            </Button>
-          </SettingsRow>
+        <SettingsGroup title="Library">
+          <SettingsLink href="/app/downloads/" icon={Download} label="Downloads" hint="Queue and saved episodes" />
+          <SettingsLink href="/app/modules/" icon={Blocks} label="Modules" hint="Streaming sources" />
         </SettingsGroup>
 
-        <SettingsGroup title="More">
-          <Link
-            href="/app/downloads/"
-            scroll={false}
-            onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
-          >
-            <div>
-              <div className="text-sm font-medium">Downloads</div>
-              <div className="text-xs text-muted-foreground">Offline library, folder & storage</div>
-            </div>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </Link>
-          <Link
-            href="/app/modules/"
-            scroll={false}
-            onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 border-t border-border/60 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
-          >
-            <div>
-              <div className="text-sm font-medium">Modules</div>
-              <div className="text-xs text-muted-foreground">CDN stream sources</div>
-            </div>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </Link>
+        <SettingsGroup title="Preferences">
+          <SettingsLink href="/app/appearance/" icon={Palette} label="Appearance" hint="Accent and navigation glass">
+            <span className="size-4 rounded-full bg-primary ring-1 ring-border" aria-hidden />
+          </SettingsLink>
+          <details className="group border-t border-border/60">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 text-[15px] [&::-webkit-details-marker]:hidden">
+              <SlidersHorizontal className="size-4 text-muted-foreground" />
+              Playback &amp; progress
+              <ChevronRight className="ml-auto size-4 text-muted-foreground group-open:rotate-90" />
+            </summary>
+            <SettingsGroup>
+              <SettingsRow
+                label="Auto-skip openings & endings"
+                hint="Uses AniSkip timestamps when available"
+              >
+                <Switch
+                  checked={settings.autoSkipOpEd}
+                  onCheckedChange={(v) => patch({ autoSkipOpEd: v })}
+                  aria-label="Auto-skip openings and endings"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Gesture seek"
+                hint="Double or triple tap either side of the video"
+                showSeparator
+              >
+                <Switch
+                  checked={settings.gestureSeekEnabled}
+                  onCheckedChange={(v) => patch({ gestureSeekEnabled: v })}
+                  aria-label="Gesture seek"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Double-tap seek"
+                hint={`${settings.doubleTapSeekSec}s`}
+                showSeparator
+              >
+                <input
+                  type="range"
+                  min={5}
+                  max={30}
+                  step={1}
+                  value={settings.doubleTapSeekSec}
+                  onChange={(e) => patch({ doubleTapSeekSec: Number(e.target.value) })}
+                  disabled={!settings.gestureSeekEnabled}
+                  className="w-28 accent-[var(--primary)] disabled:opacity-40"
+                  aria-label="Double-tap seek seconds"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Triple-tap seek"
+                hint={settings.tripleTapSeekSec === 0 ? 'Off' : `${settings.tripleTapSeekSec}s`}
+                showSeparator
+              >
+                <input
+                  type="range"
+                  min={0}
+                  max={90}
+                  step={10}
+                  value={settings.tripleTapSeekSec}
+                  onChange={(e) => patch({ tripleTapSeekSec: Number(e.target.value) })}
+                  disabled={!settings.gestureSeekEnabled}
+                  className="w-28 accent-[var(--primary)] disabled:opacity-40"
+                  aria-label="Triple-tap seek seconds"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Autoplay next"
+                hint="Show sources for the next episode"
+                showSeparator
+              >
+                <Switch
+                  checked={settings.autoplayNext}
+                  onCheckedChange={(v) => patch({ autoplayNext: v })}
+                  aria-label="Autoplay next episode sources"
+                />
+              </SettingsRow>
+              <SettingsRow label="Default quality" hint="For streaming and downloads" showSeparator>
+                <select
+                  value={quality}
+                  onChange={(e) => {
+                    const q = e.target.value as DownloadQuality
+                    setQuality(q)
+                    setDownloadSettings({ preferredQuality: q })
+                  }}
+                  className="h-11 rounded-lg border border-border/60 bg-background px-2.5 py-1 text-base"
+                  aria-label="Default quality"
+                >
+                  {(['2160p', '1080p', '720p', '480p'] as const).map((q) => (
+                    <option key={q} value={q}>
+                      {q}
+                    </option>
+                  ))}
+                </select>
+              </SettingsRow>
+
+              <SettingsRow label="Continue watching" showSeparator hint="Show on Home">
+                <Switch
+                  checked={settings.continueWatchingEnabled}
+                  onCheckedChange={(v) => patch({ continueWatchingEnabled: v })}
+                  aria-label="Continue watching"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Mark watched at"
+                hint="Update connected lists at this point"
+                showSeparator
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={70}
+                    max={100}
+                    step={5}
+                    value={settings.markWatchedAtPercent}
+                    onChange={(e) =>
+                      patch({ markWatchedAtPercent: Number(e.target.value) })
+                    }
+                    className="w-28 accent-[var(--primary)]"
+                    aria-label="Mark watched percentage"
+                  />
+                  <span className="w-10 text-right text-sm tabular-nums text-muted-foreground">
+                    {settings.markWatchedAtPercent}%
+                  </span>
+                </div>
+              </SettingsRow>
+            </SettingsGroup>
+          </details>
+          <SettingsLink href="/app/adult/settings/" icon={Shield} label="Adult content">
+            <span className="text-meta">{adultMode ? 'On' : 'Off'}</span>
+          </SettingsLink>
         </SettingsGroup>
 
         <SettingsGroup title="About">
-          <SettingsRow label="Version" hint="Saizen for iOS">
+          <div className="flex items-center justify-between gap-3">
+            <SettingsLink href="/app/changelog/" icon={History} label="Changelog" />
             <Badge
               variant="secondary"
               onPointerDown={startDay0Press}
@@ -484,23 +415,40 @@ export default function SettingsPage() {
             >
               {APP_VERSION_LABEL}
             </Badge>
-          </SettingsRow>
-          <Link
-            href="/app/changelog/"
-            scroll={false}
-            onClick={() => rememberCurrentScroll()}
-            className="flex min-h-12 items-center justify-between gap-3 border-t border-border/60 px-3.5 py-2.5 text-foreground transition-colors hover:bg-muted/40"
-          >
-            <div>
-              <div className="text-sm font-medium">Changelog</div>
-              <div className="text-xs text-muted-foreground">
-                What’s new in {APP_VERSION_LABEL}
-              </div>
-            </div>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </Link>
+          </div>
         </SettingsGroup>
       </div>
     </>
+  )
+}
+
+function SettingsLink({
+  href,
+  label,
+  icon: Icon,
+  hint,
+  children
+}: {
+  href: string
+  label: string
+  icon: typeof ChevronRight
+  hint?: string
+  children?: React.ReactNode
+}) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      onClick={() => rememberCurrentScroll()}
+      className="flex min-h-12 flex-1 items-center gap-3 border-t border-border/60 py-2.5 text-[15px] first:border-t-0 hover:bg-muted/40"
+    >
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">
+        {label}
+        {hint ? <span className="text-meta mt-0.5 block">{hint}</span> : null}
+      </span>
+      {children}
+      <ChevronRight className="size-4 text-muted-foreground" />
+    </Link>
   )
 }

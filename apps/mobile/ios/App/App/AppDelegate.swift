@@ -88,6 +88,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // Kept for Cap 7 / pre-scene cold starts; unused once UIApplicationSceneManifest is active.
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         _ = AuthSession.handleIncomingURL(url)
+        if AnilistCallback.isAniList(url) { return true }
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
     }
 

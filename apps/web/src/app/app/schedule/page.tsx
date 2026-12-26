@@ -10,7 +10,7 @@ import {
   type AiringScheduleItem,
   type WeekScheduleMode
 } from '@/lib/anilist'
-import { isAnilistConnected, isMalConnected } from '@/lib/auth'
+import { isAnilistConnected, isMalConnected, subscribeAuthChanged } from '@/lib/auth'
 import { isCatalogFallback, subscribeCatalogStatus } from '@/lib/catalog'
 import {
   isIncognitoMode,
@@ -30,10 +30,32 @@ import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
 type Row = AiringScheduleItem & { local: LocalAiring }
 
 export default function SchedulePage() {
-  const weekDays = useMemo(() => getLocalWeekDays(), [])
-  const [selectedDay, setSelectedDay] = useState(() => localWeekdayIndex())
+  const [weekDays, setWeekDays] = useState<ReturnType<typeof getLocalWeekDays>>([])
+  const [selectedDay, setSelectedDay] = useState(0)
   const [mode, setMode] = useState<WeekScheduleMode | null>(null)
-  const [anilistOn, setAnilistOn] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    let lastDate = ''
+    function tick() {
+      const date = new Date()
+      setNow(date.getTime())
+      const key = date.toDateString() + date.getTimezoneOffset()
+      if (key === lastDate) return
+      const today = localWeekdayIndex(date)
+      setWeekDays(getLocalWeekDays(date))
+      setSelectedDay(today)
+      if (lastDate) setRefresh((n) => n + 1)
+      lastDate = key
+    }
+    tick()
+    const timer = window.setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
   const [listOn, setListOn] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -47,29 +69,22 @@ export default function SchedulePage() {
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
+    async function updateSources() {
       const [al, mal] = await Promise.all([isAnilistConnected(), isMalConnected()])
       if (cancelled) return
-      setAnilistOn(al)
       const canList = (al || mal) && !isIncognitoMode()
       setListOn(canList)
-      // During AniList outage, default to Season — My list filter needs ID matching
-      // and is often empty until MAL list loads.
-      const preferSeason = isCatalogFallback() || !canList
-      setMode(preferSeason ? 'season' : 'watching')
-    })()
-    const unsub = subscribeCatalogStatus(() => {
-      void (async () => {
-        const [al, mal] = await Promise.all([isAnilistConnected(), isMalConnected()])
-        if (cancelled) return
-        const canList = (al || mal) && !isIncognitoMode()
-        setListOn(canList)
-        setAnilistOn(al)
-      })()
+      setMode(!canList || isCatalogFallback() ? 'season' : 'watching')
+    }
+    void updateSources()
+    const unsubscribeAuth = subscribeAuthChanged(updateSources)
+    const unsubscribeCatalog = subscribeCatalogStatus(() => {
+      if (isCatalogFallback()) setMode('season')
     })
     return () => {
       cancelled = true
-      unsub()
+      unsubscribeAuth()
+      unsubscribeCatalog()
     }
   }, [incognito])
 
@@ -94,7 +109,7 @@ export default function SchedulePage() {
     return () => {
       cancelled = true
     }
-  }, [mode])
+  }, [mode, refresh])
 
   const buckets = useMemo(() => bucketByLocalWeekday(items), [items])
   const dayRows: Row[] = buckets.get(selectedDay) ?? []
@@ -103,7 +118,11 @@ export default function SchedulePage() {
     [buckets, weekDays]
   )
   const selectedMeta = weekDays[selectedDay]
-  const weekLabel = formatWeekRangeLabel(weekDays)
+  const nextId = selectedMeta?.isToday ? dayRows.find((row) => row.local.ms > now)?.id : null
+  const today = selectedMeta?.isToday
+  const upcoming = today ? dayRows.filter((row) => row.local.ms > now) : dayRows
+  const earlier = today ? dayRows.filter((row) => row.local.ms <= now) : []
+  const weekLabel = weekDays.length ? formatWeekRangeLabel(weekDays) : ''
   const isMyList = mode === 'watching'
   const ready = mode != null
 
@@ -111,15 +130,29 @@ export default function SchedulePage() {
     <div className="flex min-h-0 flex-col">
       <PageHeader
         title="Schedule"
-        description={`${weekLabel} · local times`}
+        action={<span className="text-meta">Local time</span>}
       />
 
       {/* My list / Season */}
       <div
-        className="mb-5 grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1"
+        className="mb-5 grid grid-cols-2 border-b border-border/70"
         role="tablist"
         aria-label="Schedule source"
       >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={ready && !isMyList}
+          onClick={() => setMode('season')}
+          className={cn(
+            'min-h-11 border-b-2 border-transparent px-3 text-[0.9375rem] font-medium transition-colors',
+            ready && !isMyList
+              ? 'border-primary text-primary'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Season
+        </button>
         <button
           type="button"
           role="tab"
@@ -137,38 +170,30 @@ export default function SchedulePage() {
             setMode('watching')
           }}
           className={cn(
-            'min-h-9 rounded-lg px-3 text-sm font-medium transition-colors',
+            'min-h-11 border-b-2 border-transparent px-3 text-[0.9375rem] font-medium transition-colors',
             ready && isMyList
-              ? 'bg-card text-foreground shadow-sm'
+              ? 'border-primary text-primary'
               : 'text-muted-foreground hover:text-foreground',
             (!listOn || incognito) && 'cursor-not-allowed opacity-45'
           )}
         >
           My list
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={ready && !isMyList}
-          onClick={() => setMode('season')}
-          className={cn(
-            'min-h-9 rounded-lg px-3 text-sm font-medium transition-colors',
-            ready && !isMyList
-              ? 'bg-card text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          Season
-        </button>
       </div>
 
-      {/* Week calendar strip — quiet utility, type + selection only */}
+      <div className="mb-2 flex min-h-11 items-center justify-between">
+        <h2 className="text-section">{weekLabel}</h2>
+        {!today && selectedMeta && (
+          <button type="button" className="min-h-11 text-sm text-primary"
+            onClick={() => setSelectedDay(localWeekdayIndex())}>Today</button>
+        )}
+      </div>
       <div
-        className="mb-5 overflow-hidden rounded-2xl border border-white/8 bg-card"
+        className="mb-5"
         role="tablist"
         aria-label="Week days"
       >
-        <div className="grid grid-cols-7">
+        <div className="grid grid-cols-7 gap-1">
           {weekDays.map((day, i) => {
             const active = i === selectedDay
             const count = counts[i]
@@ -179,29 +204,30 @@ export default function SchedulePage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-label={`${day.labelDay}, ${day.monthShort} ${day.dateNum}, ${count} airings`}
                 onClick={() => {
                   hapticPress('selection')
                   setSelectedDay(i)
                 }}
                 className={cn(
-                  'relative flex min-h-[4.75rem] flex-col items-center justify-center gap-1 px-0.5 py-2.5',
+                  'relative flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-2',
                   'transition-[background-color,transform,color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
                   'active:scale-[0.96] motion-reduce:active:scale-100',
-                  active ? 'bg-primary/15' : 'active:bg-white/[0.04]'
+                  active ? 'bg-primary text-primary-foreground' : 'active:bg-white/[0.04]'
                 )}
               >
                 <span
                   className={cn(
-                    'text-[0.6rem] font-medium leading-none tracking-wide text-muted-foreground sm:text-xs',
-                    active && 'text-primary'
+                    'text-xs font-medium leading-none text-muted-foreground',
+                    active && 'text-primary-foreground'
                   )}
                 >
                   {day.labelDay}
                 </span>
                 <span
                   className={cn(
-                    'flex size-8 items-center justify-center font-sans text-base font-semibold tabular-nums leading-none tracking-tight',
-                    active && 'text-primary',
+                    'flex h-5 items-center justify-center font-sans text-base font-semibold tabular-nums leading-none tracking-tight',
+                    active && 'text-primary-foreground',
                     !active && day.isToday && 'text-primary',
                     !active && !day.isToday && 'text-foreground'
                   )}
@@ -211,7 +237,7 @@ export default function SchedulePage() {
                 <span
                   className={cn(
                     'size-1 rounded-full',
-                    hasAirings ? (active ? 'bg-primary' : 'bg-muted-foreground/50') : 'bg-transparent'
+                    hasAirings ? (active ? 'bg-primary-foreground' : 'bg-muted-foreground/50') : 'bg-transparent'
                   )}
                 />
               </button>
@@ -222,25 +248,13 @@ export default function SchedulePage() {
 
       {/* Selected day heading */}
       {selectedMeta ? (
-        <div className="mb-3">
+        <div className="mb-2 flex items-baseline justify-between gap-3">
           <h2 className="text-section">
-            {selectedMeta.labelDay}
-            {selectedMeta.isToday ? (
-              <span className="text-meta ml-2 align-middle !text-primary uppercase tracking-[0.14em]">
-                Today
-              </span>
-            ) : null}
+            {selectedMeta.isToday ? 'Today' : `${selectedMeta.labelDay}, ${selectedMeta.monthShort} ${selectedMeta.dateNum}`}
           </h2>
-          <p className="text-meta mt-0.5">
-            {selectedMeta.monthShort} {selectedMeta.dateNum}
-            {!loading && !error ? (
-              <>
-                {' '}
-                · {dayRows.length} airing{dayRows.length === 1 ? '' : 's'}
-                {isMyList ? ' on your list' : ' this season'}
-              </>
-            ) : null}
-          </p>
+          {!loading && !error ? (
+            <span className="text-meta">{dayRows.length} airing{dayRows.length === 1 ? '' : 's'}</span>
+          ) : null}
         </div>
       ) : null}
 
@@ -263,65 +277,78 @@ export default function SchedulePage() {
       ) : null}
 
       {ready && !loading && error ? (
-        <p className="text-body text-destructive">{error}</p>
+        <div role="alert">
+          <p className="text-sm text-destructive">{error}</p>
+          <button type="button" className="min-h-11 text-sm text-primary" onClick={() => setRefresh((n) => n + 1)}>Try again</button>
+        </div>
       ) : null}
 
       {ready && !loading && !error && dayRows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/10 px-4 py-10 text-center">
+        <div className="py-6 text-muted-foreground">
           <p className="text-subhead">
             {isMyList
               ? listOn
                 ? 'Nothing from your Watching list airs on this day.'
                 : 'Sign in with AniList or MAL in Settings to see your list.'
-              : 'No season releases on this local day.'}
+              : 'Nothing airs on this day.'}
           </p>
         </div>
       ) : null}
 
       {ready && !loading && !error && dayRows.length > 0 ? (
-        <ul>
-          {dayRows.map((row) => {
-            const title = displayTitle(row.media)
-            const cover =
-              row.media.coverImage?.medium || row.media.coverImage?.large || null
-            return (
-              <li key={row.id} className="border-t border-white/[0.06] first:border-t-0">
-                <Link
-                  href={`/app/anime/?id=${row.media.id}`}
-                  scroll={false}
-                  onClick={() => rememberCurrentScroll()}
-                  className="flex items-center gap-3 py-3 text-foreground active:opacity-80"
-                >
-                  <time
-                    dateTime={new Date(row.airingAt * 1000).toISOString()}
-                    className="text-meta w-14 shrink-0 text-right font-medium tabular-nums sm:w-16"
-                  >
-                    {row.local.labelTime}
-                  </time>
-                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded-md bg-muted ring-1 ring-white/8">
-                    {cover ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={cover}
-                        alt=""
-                        className="size-full object-cover"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-body truncate font-medium leading-snug">
-                      {title}
-                    </div>
-                    <div className="text-meta mt-0.5">
-                      Episode {row.episode}
-                      {row.media.format ? ` · ${row.media.format}` : ''}
-                    </div>
-                  </div>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
+        <div>
+          {[upcoming, earlier].map((rows, group) => rows.length > 0 && (
+            <section key={group}>
+              {group === 1 && (
+                <h3 className="text-section mb-1 mt-5">{upcoming.length ? 'Earlier today' : 'Already aired'}</h3>
+              )}
+              <ul>
+                {rows.map((row) => {
+                  const title = displayTitle(row.media)
+                  const cover =
+                    row.media.coverImage?.medium || row.media.coverImage?.large || null
+                  return (
+                    <li key={row.id} className="border-t border-white/[0.06] first:border-t-0">
+                      <Link
+                        href={`/app/anime/?id=${row.media.id}`}
+                        scroll={false}
+                        onClick={() => rememberCurrentScroll()}
+                        className="flex items-center gap-3 py-2 text-foreground active:opacity-80"
+                      >
+                        <time
+                          dateTime={new Date(row.airingAt * 1000).toISOString()}
+                          className="w-[4.25rem] shrink-0 text-sm font-medium tabular-nums"
+                        >
+                          {row.local.labelTime}
+                        </time>
+                        <div className="h-14 w-10 shrink-0 overflow-hidden rounded-md bg-muted ring-1 ring-white/8">
+                          {cover ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={cover}
+                              alt=""
+                              className="size-full object-cover"
+                            />
+                          ) : null}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="line-clamp-2 text-[0.9375rem] font-semibold leading-snug">
+                            {title}
+                          </div>
+                          <div className="text-meta mt-0.5">
+                            {row.id === nextId ? <span className="mr-2 font-semibold text-primary">Up next</span> : null}
+                            Episode {row.episode}
+                            {row.media.format ? ` · ${row.media.format}` : ''}
+                          </div>
+                        </div>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       ) : null}
     </div>
   )

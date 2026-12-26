@@ -6,10 +6,10 @@ import { useSearchParams } from 'next/navigation'
 import {
   displayTitle,
   fetchCharacter,
-  stripHtml,
   type AniCharacter
 } from '@/lib/anilist'
 import { PageHeader, PosterCard, PosterRail } from '@/components/saizen'
+import { ProfileSummary } from '@/app/app/character/ProfileSummary'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ChevronLeft } from 'lucide-react'
 
@@ -61,8 +61,8 @@ function CharacterDetail() {
     return (
       <div className="space-y-4">
         <Skeleton className="h-4 w-24" />
-        <div className="flex gap-4">
-          <Skeleton className="h-44 w-[7.25rem] rounded-xl" />
+        <div className="flex items-center gap-4">
+          <Skeleton className="h-36 w-[6.5rem] rounded-xl" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-8 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
@@ -76,7 +76,7 @@ function CharacterDetail() {
   if (error || !character) {
     return (
       <div className="space-y-3">
-        <Link href={backHref} className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+        <Link href={backHref} className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground">
           <ChevronLeft className="size-4" />
           Back
         </Link>
@@ -102,17 +102,22 @@ function CharacterDetail() {
   if (character.favourites) meta.push(`${character.favourites.toLocaleString()} favourites`)
 
   return (
-    <div className="space-y-6">
+    <div className="relative isolate space-y-5">
+      {character.image?.large ? (
+        <div aria-hidden className="pointer-events-none absolute -inset-x-4 -top-6 -z-10 h-60 overflow-hidden [mask-image:linear-gradient(black,transparent)]">
+          <img src={character.image?.large} alt="" className="size-full scale-110 object-cover opacity-30 blur-xl" />
+        </div>
+      ) : null}
       <Link
         href={backHref}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
         {from > 0 ? 'Back to anime' : 'Home'}
       </Link>
 
-      <div className="flex gap-4">
-        <div className="h-44 w-[7.25rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
+      <div className="flex items-center gap-4">
+        <div className="h-36 w-[6.5rem] shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/10">
           {character.image?.large ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={character.image.large} alt="" className="size-full object-cover" />
@@ -129,14 +134,7 @@ function CharacterDetail() {
         </div>
       </div>
 
-      {stripHtml(character.description) ? (
-        <section className="space-y-2">
-          <h2 className="text-section text-[1.25rem]">About</h2>
-          <p className="text-sm leading-relaxed text-foreground/85 whitespace-pre-wrap">
-            {stripHtml(character.description)}
-          </p>
-        </section>
-      ) : null}
+      <ProfileSummary key={id} description={character.description} />
 
       {media.length ? (
         <PosterRail title="Appears in" dense>
@@ -144,7 +142,7 @@ function CharacterDetail() {
             const kind = (m as { type?: string | null }).type
             const href =
               kind === 'MANGA'
-                ? `https://anilist.co/manga/${mid}`
+                ? `/app/manga/?id=${mid}&from=${from}`
                 : `/app/anime/?id=${mid}`
             return (
               <PosterCard
