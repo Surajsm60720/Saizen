@@ -55,6 +55,7 @@ public struct SaizenDownloadRecord: Codable {
   public var isIncognito: Bool?
   /// Adult Mode / NSFW module download — filtered in UI when Adult Mode is off.
   public var isAdult: Bool?
+  public var autoSave: Bool?
   /// HTTP headers for http/hls CDN downloads (Referer, User-Agent, etc.).
   public var headers: [String: String]?
 }
@@ -82,6 +83,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   private var scopedRoot: URL?
   private var pathMonitor: NWPathMonitor?
   private var wifiAvailable = true
+  private var confirmedWiFi = false
   private var bgSession: URLSession!
   private var assetSession: AVAssetDownloadURLSession!
   private var bgCompletions: [String: () -> Void] = [:]
@@ -288,9 +290,17 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       files: 1,
       isIncognito: (options["isIncognito"] as? Bool) ?? false,
       isAdult: (options["isAdult"] as? Bool) ?? false,
+      autoSave: options["autoSave"] as? Bool,
       headers: headers.isEmpty ? nil : headers
     )
     lock.lock()
+    if record.autoSave == true {
+      let duplicate = manifest.jobs.contains { $0.mediaId == mediaId && $0.episode == episode }
+      guard confirmedWiFi, manifest.settings.wifiOnly, !duplicate, record.isAdult != true, record.isIncognito != true else {
+        lock.unlock()
+        throw NSError(domain: "SaizenDownloads", code: 6, userInfo: [NSLocalizedDescriptionKey: "Automatic save unavailable"])
+      }
+    }
     manifest.jobs.append(record)
     lock.unlock()
     persist()
@@ -438,7 +448,10 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     {
       free = bytes
     }
-    return ["libraryBytes": library, "cacheBytes": cache, "freeBytes": free]
+    lock.lock()
+    let wifi = confirmedWiFi && manifest.settings.wifiOnly
+    lock.unlock()
+    return ["libraryBytes": library, "cacheBytes": cache, "freeBytes": free, "wifiAvailable": wifi]
   }
 
   public func clearCache() {
@@ -492,7 +505,10 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     let maxParallel = manifest.settings.maxParallelDownloads
     let wifiOnly = manifest.settings.wifiOnly
     let blocked = wifiOnly && !wifiAvailable
-    let queued = manifest.jobs.filter { $0.status == "queued" || ($0.status == "downloading" && !runningIds.contains($0.id)) }
+    let queued = manifest.jobs.filter {
+      ($0.autoSave != true || (confirmedWiFi && wifiOnly)) &&
+        ($0.status == "queued" || ($0.status == "downloading" && !runningIds.contains($0.id)))
+    }
     let active = runningIds.count
     lock.unlock()
 
@@ -1190,8 +1206,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     let monitor = NWPathMonitor()
     pathMonitor = monitor
     monitor.pathUpdateHandler = { [weak self] path in
-      self?.wifiAvailable = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
-      self?.pumpQueue()
+      guard let self else { return }
+      self.lock.lock()
+      self.wifiAvailable = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+      self.confirmedWiFi = path.status == .satisfied && path.usesInterfaceType(.wifi) && !path.isConstrained
+      self.lock.unlock()
+      self.pumpQueue()
     }
     monitor.start(queue: DispatchQueue.global(qos: .utility))
   }

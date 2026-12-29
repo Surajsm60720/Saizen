@@ -11,6 +11,7 @@
 		A1PP0001PROGSWIFT01 /* SaizenCore/Player/PlaybackProgressReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1PP0002PROGSWIFT02 /* SaizenCore/Player/PlaybackProgressReporter.swift */; };
 		A1AV0001CUSTOMVC01 /* SaizenCore/Player/SaizenAVPlayerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV0002CUSTOMVC02 /* SaizenCore/Player/SaizenAVPlayerViewController.swift */; };
 		A1AV0003SCRUBBER01 /* SaizenCore/Player/SaizenPlayerScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV0004SCRUBBER02 /* SaizenCore/Player/SaizenPlayerScrubber.swift */; };
+		A1AV0003NETWORKP01 /* SaizenCore/Player/SaizenNetworkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV0004NETWORKP02 /* SaizenCore/Player/SaizenNetworkPolicy.swift */; };
 		A1AV0005TRACKPK01 /* SaizenCore/Player/SaizenMediaTrackPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV0006TRACKPK02 /* SaizenCore/Player/SaizenMediaTrackPicker.swift */; };
 		A1AV0009CAPTPOL01 /* SaizenCore/Player/SaizenCaptionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV000ACAPTPOL02 /* SaizenCore/Player/SaizenCaptionPolicy.swift */; };
 		A1AV0007HLSSUB01 /* SaizenCore/Player/HLSSubtitleDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AV0008HLSSUB02 /* SaizenCore/Player/HLSSubtitleDiscovery.swift */; };
@@ -69,6 +70,7 @@
 		A1PP0002PROGSWIFT02 /* SaizenCore/Player/PlaybackProgressReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/PlaybackProgressReporter.swift; sourceTree = "<group>"; };
 		A1AV0002CUSTOMVC02 /* SaizenCore/Player/SaizenAVPlayerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/SaizenAVPlayerViewController.swift; sourceTree = "<group>"; };
 		A1AV0004SCRUBBER02 /* SaizenCore/Player/SaizenPlayerScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/SaizenPlayerScrubber.swift; sourceTree = "<group>"; };
+		A1AV0004NETWORKP02 /* SaizenCore/Player/SaizenNetworkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/SaizenNetworkPolicy.swift; sourceTree = "<group>"; };
 		A1AV0006TRACKPK02 /* SaizenCore/Player/SaizenMediaTrackPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/SaizenMediaTrackPicker.swift; sourceTree = "<group>"; };
 		A1AV000ACAPTPOL02 /* SaizenCore/Player/SaizenCaptionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/SaizenCaptionPolicy.swift; sourceTree = "<group>"; };
 		A1AV0008HLSSUB02 /* SaizenCore/Player/HLSSubtitleDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Player/HLSSubtitleDiscovery.swift; sourceTree = "<group>"; };
@@ -177,6 +179,7 @@
 				A1PP0002PROGSWIFT02 /* SaizenCore/Player/PlaybackProgressReporter.swift */,
 				A1AV0002CUSTOMVC02 /* SaizenCore/Player/SaizenAVPlayerViewController.swift */,
 				A1AV0004SCRUBBER02 /* SaizenCore/Player/SaizenPlayerScrubber.swift */,
+				A1AV0004NETWORKP02 /* SaizenCore/Player/SaizenNetworkPolicy.swift */,
 				A1AV0006TRACKPK02 /* SaizenCore/Player/SaizenMediaTrackPicker.swift */,
 				A1AV000ACAPTPOL02 /* SaizenCore/Player/SaizenCaptionPolicy.swift */,
 				A1AV0008HLSSUB02 /* SaizenCore/Player/HLSSubtitleDiscovery.swift */,
@@ -340,6 +343,7 @@
 				A1PP0001PROGSWIFT01 /* SaizenCore/Player/PlaybackProgressReporter.swift in Sources */,
 				A1AV0001CUSTOMVC01 /* SaizenCore/Player/SaizenAVPlayerViewController.swift in Sources */,
 				A1AV0003SCRUBBER01 /* SaizenCore/Player/SaizenPlayerScrubber.swift in Sources */,
+				A1AV0003NETWORKP01 /* SaizenCore/Player/SaizenNetworkPolicy.swift in Sources */,
 				A1AV0005TRACKPK01 /* SaizenCore/Player/SaizenMediaTrackPicker.swift in Sources */,
 				A1AV0009CAPTPOL01 /* SaizenCore/Player/SaizenCaptionPolicy.swift in Sources */,
 				A1AV0007HLSSUB01 /* SaizenCore/Player/HLSSubtitleDiscovery.swift in Sources */,
@@ -502,7 +506,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = DFNJK22KYY;
 				INFOPLIST_FILE = App/Info.plist;
 				SWIFT_OBJC_BRIDGING_HEADER = App/Saizen-Bridging-Header.h;
@@ -522,7 +526,7 @@
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.5.1;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = app.saizen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -538,7 +542,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = DFNJK22KYY;
 				INFOPLIST_FILE = App/Info.plist;
 				SWIFT_OBJC_BRIDGING_HEADER = App/Saizen-Bridging-Header.h;
@@ -558,7 +562,7 @@
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.5.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.saizen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";

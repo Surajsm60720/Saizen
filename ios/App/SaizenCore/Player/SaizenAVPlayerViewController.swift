@@ -25,6 +25,14 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private let episodeLabel = UILabel()
   private let showTitleLabel = UILabel()
   private let skipSegmentButton = UIButton(type: .system)
+  private let qualityButton = UIButton(type: .system)
+  private var networkPolicy = PlaybackNetworkPolicy()
+  private var qualityMode: PlaybackNetworkPolicy.Mode = .auto
+  private var lastNetworkSample = -1.0
+  private var bufferAhead = false
+  private var triedFallback = false
+  private var fallbackPosition: Double?
+  private var bufferedSeconds = 0
   private let speedButton = UIButton(type: .system)
   private let captionsButton = UIButton(type: .system)
   private let aspectButton = UIButton(type: .system)
@@ -62,6 +70,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private var activeSkipKind: String?
   private var activeSkipEnd: Double?
   private var didHandleEnded = false
+  private var didResume = false
+  private var stallCheck: Task<Void, Never>?
+  private var countdown: Task<Void, Never>?
   private var rateIndex = 1
   private let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
   private var aspectFill = false
@@ -113,6 +124,12 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .black
+    if playbackContext.options.lowData { qualityMode = .low }
+    bufferAhead = playbackContext.options.bufferAhead
+    configureBuffer()
+    player.currentItem?.preferredPeakBitRate = networkPolicy.limit(
+      mode: qualityMode, observed: 0, buffer: 0, playing: false
+    )
     configureVideo()
     configureChrome()
     configureGestures()
@@ -163,6 +180,8 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   }
 
   deinit {
+    stallCheck?.cancel()
+    countdown?.cancel()
     subtitleLoadTask?.cancel()
     playlistSubtitleTask?.cancel()
     tearDownObservers()
@@ -292,6 +311,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     speedButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
     speedButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
 
+    styleTrayIcon(qualityButton, "wifi", #selector(qualityTapped))
+    qualityButton.accessibilityLabel = "Streaming quality"
+    qualityButton.accessibilityValue = qualityMode.rawValue
     styleTrayIcon(aspectButton, "arrow.up.left.and.arrow.down.right", #selector(aspectTapped))
     styleTrayIcon(captionsButton, "captions.bubble", #selector(captionsTapped))
     aspectButton.accessibilityLabel = "Fill screen"
@@ -308,6 +330,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     actionsTray.isLayoutMarginsRelativeArrangement = true
     actionsTray.layoutMargins = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
     applyGlassTray(actionsTray, corner: 18)
+    actionsTray.addArrangedSubview(qualityButton)
     actionsTray.addArrangedSubview(speedButton)
     actionsTray.addArrangedSubview(captionsButton)
     actionsTray.addArrangedSubview(aspectButton)
@@ -542,14 +565,21 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
           NSLog("[Saizen] custom AVPlayerItem readyToPlay")
           NowPlayingSession.shared.refresh(from: self.player)
           self.applyCaptionPolicyIfNeeded()
+          let resume = self.fallbackPosition ?? self.playbackContext.options.resumeSec
+          if self.fallbackPosition != nil {
+            self.fallbackPosition = nil
+            self.didResume = false
+          }
+          if !self.didResume, resume > 0, resume < item.duration.seconds {
+            self.didResume = true
+            self.seek(to: resume)
+            return
+          }
           if self.wantsPlayback, !self.userPaused {
             self.player.play()
           }
         case .failed:
-          NSLog(
-            "[Saizen] custom AVPlayerItem failed: %@",
-            String(describing: item.error)
-          )
+          DispatchQueue.main.async { self.offerRecovery() }
         default:
           break
         }
@@ -585,6 +615,10 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
 
     timeControlObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
       guard let self else { return }
+      if player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
+        self.stallCheck?.cancel()
+        self.stallCheck = nil
+      }
       switch player.timeControlStatus {
       case .playing:
         self.bufferingLabel.isHidden = true
@@ -595,6 +629,24 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
         self.scheduleHideChrome()
       case .waitingToPlayAtSpecifiedRate:
         self.bufferingLabel.isHidden = false
+        if self.hasStartedPlaying, self.qualityMode == .low {
+          player.currentItem?.preferredPeakBitRate = 180_000
+          player.currentItem?.preferredMaximumResolution = CGSize(width: 426, height: 240)
+        }
+        guard self.stallCheck == nil else { return }
+        self.stallCheck = Task { @MainActor [weak self] in
+          let observed = self?.player.currentItem?.accessLog()?.events.last?.observedBitrate ?? 0
+          let delay = PlaybackNetworkPolicy.recoveryDelay(observed: observed)
+          try? await Task.sleep(for: .seconds(delay))
+          guard !Task.isCancelled, let self, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+          if self.player.currentTime().seconds > 0, self.qualityMode != .best, !self.triedFallback {
+            self.triedFallback = true
+            await self.recoverVariant()
+          }
+          try? await Task.sleep(for: .seconds(12 - delay))
+          guard !Task.isCancelled, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+          self.offerRecovery()
+        }
         self.wantsPlayback = true
         self.userPaused = false
       case .paused:
@@ -636,9 +688,30 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
       }
     }
 
+    if let item = player.currentItem, pos < lastNetworkSample || pos >= lastNetworkSample + 1 {
+      lastNetworkSample = pos
+      let end = item.loadedTimeRanges.first { $0.timeRangeValue.containsTime(player.currentTime()) }?.timeRangeValue.end.seconds ?? pos
+      let buffered = max(0, end - pos)
+      bufferedSeconds = Int(buffered)
+      let rate = item.accessLog()?.events.last?.observedBitrate ?? 0
+      let limit = networkPolicy.limit(mode: qualityMode, observed: rate, buffer: buffered, playing: hasStartedPlaying)
+      if item.preferredPeakBitRate != limit { item.preferredPeakBitRate = limit }
+      if qualityMode == .low, limit > 0, limit <= 220_000 {
+        item.preferredMaximumResolution = CGSize(width: 426, height: 240)
+      } else {
+        item.preferredMaximumResolution = .zero
+      }
+      let height = item.presentationSize.height
+      if height.isFinite, height > 0 {
+        let label = "\(Int(height))p"
+        episodeLabel.text = ["Episode \(playbackContext.episode)", label, "\(bufferedSeconds) s buffered"]
+          .compactMap { $0 }.joined(separator: " · ")
+        qualityButton.accessibilityValue = "\(qualityMode.rawValue), \(label)"
+      }
+    }
     updateSkipUI(at: pos)
 
-    if playbackContext.isValid, dur.isFinite, dur >= 30 {
+    if playbackContext.isValid, dur.isFinite, dur >= 30, !isSeeking, pos > 0 {
       PlaybackProgressReporter.shared.emit(
         anilistId: playbackContext.anilistId,
         episode: playbackContext.episode,
@@ -674,21 +747,93 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     }
   }
 
+  @MainActor
+  private func recoverVariant() async {
+    guard let item = player.currentItem, let asset = item.asset as? AVURLAsset,
+          asset.url.pathExtension.lowercased() == "m3u8" else { return }
+    var request = URLRequest(url: asset.url, timeoutInterval: 4)
+    for (key, value) in subtitleHeaders { request.setValue(value, forHTTPHeaderField: key) }
+    guard let (data, response) = try? await URLSession.shared.data(for: request),
+          let http = response as? HTTPURLResponse, http.statusCode == 200,
+          http.url?.host == asset.url.host, data.count < 512_000,
+          let playlist = String(data: data, encoding: .utf8),
+          let url = PlaybackNetworkPolicy.fallbackVariant(in: playlist, base: asset.url),
+          !Task.isCancelled, player.currentItem === item, !didNotify,
+          player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+    let position = player.currentTime().seconds
+    guard position.isFinite, position > 0 else { return }
+    NSLog("[Saizen] Trying a lower bitrate at %.1f seconds", position)
+    fallbackPosition = position
+    let replacement = AVPlayerItem(asset: AVURLAsset(
+      url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": subtitleHeaders]
+    ))
+    tearDownObservers()
+    stallCheck = nil
+    player.replaceCurrentItem(with: replacement)
+    configureBuffer()
+    installLegibleOutput()
+    installObservers()
+    player.play()
+  }
+
+  private func offerRecovery() {
+    guard playbackContext.isValid, !didHandleEnded, presentedViewController == nil, view.window != nil else { return }
+    let alert = UIAlertController(title: "Playback interrupted", message: playbackContext.options.sourceLabel, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Try another source", style: .default) { [weak self] _ in
+      guard let self else { return }
+      let context = self.playbackContext
+      self.dismiss(animated: true) {
+        PlaybackProgressReporter.shared.emitPlayerAction(
+          "retrySource", anilistId: context.anilistId, episode: context.episode
+        )
+      }
+    })
+    if player.currentItem?.status == .failed {
+      alert.addAction(UIAlertAction(title: "Close", style: .cancel) { [weak self] _ in
+        self?.dismiss(animated: true)
+      })
+    } else {
+      alert.addAction(UIAlertAction(title: "Keep waiting", style: .cancel))
+    }
+    present(alert, animated: true)
+  }
+
   private func handlePlaybackEnded() {
     guard !didHandleEnded else { return }
     didHandleEnded = true
+    let duration = player.currentItem?.duration.seconds ?? 0
+    if duration.isFinite, duration >= 30 {
+      PlaybackProgressReporter.shared.resetThrottle()
+      handleTime(duration)
+    }
     updatePlayPauseButton(playing: false)
     showChrome(persistent: true)
     guard playbackContext.options.autoplayNext,
           playbackContext.options.hasNextEpisode,
           playbackContext.isValid
     else { return }
-    PlaybackProgressReporter.shared.emitPlayerAction(
-      "nextEpisode",
-      anilistId: playbackContext.anilistId,
-      episode: playbackContext.episode
-    )
-    dismiss(animated: true)
+    let episode = playbackContext.episode + 1
+    let alert = UIAlertController(title: "Episode \(episode) in 5 seconds", message: nil, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+      self?.countdown?.cancel()
+      self?.wantsPlayback = false
+    })
+    alert.addAction(UIAlertAction(title: "Play now", style: .default) { [weak self] _ in
+      self?.countdown?.cancel()
+      self?.nextEpisodeTapped()
+    })
+    present(alert, animated: true)
+    countdown = Task { @MainActor [weak self, weak alert] in
+      for remaining in (0..<5).reversed() {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, let alert, let self, self.presentedViewController === alert else { return }
+        if remaining == 0 {
+          alert.dismiss(animated: true) { [weak self] in self?.nextEpisodeTapped() }
+        } else {
+          alert.title = "Episode \(episode) in \(remaining) s"
+        }
+      }
+    }
   }
 
   // MARK: - Skip
@@ -756,12 +901,12 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
 
   @objc private func nextEpisodeTapped() {
     guard playbackContext.isValid, playbackContext.options.hasNextEpisode else { return }
-    PlaybackProgressReporter.shared.emitPlayerAction(
-      "nextEpisode",
-      anilistId: playbackContext.anilistId,
-      episode: playbackContext.episode
-    )
-    dismiss(animated: true)
+    let context = playbackContext
+    dismiss(animated: true) {
+      PlaybackProgressReporter.shared.emitPlayerAction(
+        "nextEpisode", anilistId: context.anilistId, episode: context.episode
+      )
+    }
   }
 
   @objc private func aspectTapped() {
@@ -807,6 +952,41 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     let delta = left ? -sec : sec
     seekBy(delta)
     flashSeek(amount: delta, left: left)
+  }
+
+  private func configureBuffer() {
+    player.currentItem?.preferredForwardBufferDuration = bufferAhead ? 45 : 12
+  }
+
+  @objc private func qualityTapped() {
+    let sheet = UIAlertController(
+      title: "Streaming quality", message: "\(bufferedSeconds) seconds buffered", preferredStyle: .actionSheet
+    )
+    for mode in PlaybackNetworkPolicy.Mode.allCases {
+      let title = mode.rawValue + (mode == qualityMode ? " ✓" : "")
+      sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+        guard let self else { return }
+        self.qualityMode = mode
+        self.qualityButton.accessibilityValue = mode.rawValue
+        self.networkPolicy = PlaybackNetworkPolicy()
+        self.player.currentItem?.preferredMaximumResolution = .zero
+        self.lastNetworkSample = -1
+        self.player.currentItem?.preferredPeakBitRate = self.networkPolicy.limit(
+          mode: mode, observed: 0, buffer: 0, playing: false
+        )
+      })
+    }
+    let bufferTitle = bufferAhead ? "Buffer ahead ✓" : "Buffer ahead"
+    sheet.addAction(UIAlertAction(title: bufferTitle, style: .default) { [weak self] _ in
+      guard let self else { return }
+      self.bufferAhead.toggle()
+      self.configureBuffer()
+    })
+    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    sheet.popoverPresentationController?.sourceView = qualityButton
+    sheet.popoverPresentationController?.sourceRect = qualityButton.bounds
+    present(sheet, animated: true)
+    showChrome(persistent: true)
   }
 
   @objc private func speedTapped() {
@@ -987,10 +1167,19 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
 
   // MARK: - Captions
 
+  private var cachedSubtitle: URL? {
+    guard playbackContext.isValid, !playbackContext.options.isIncognito else { return nil }
+    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("saizen-\(playbackContext.anilistId)-\(playbackContext.episode).vtt")
+  }
+
   private var effectiveSidecarTracks: [SidecarSubtitle] {
     if !subtitleTracks.isEmpty { return subtitleTracks }
     if let subtitleURL {
       return [SidecarSubtitle(url: subtitleURL, label: "English", language: "en")]
+    }
+    if let cache = cachedSubtitle, FileManager.default.fileExists(atPath: cache.path) {
+      return [SidecarSubtitle(url: cache, label: "Saved subtitles", language: nil)]
     }
     return []
   }
@@ -1237,6 +1426,12 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   }
 
   private func loadSidecarCues(from url: URL) {
+    if url.isFileURL, url == cachedSubtitle, let text = try? String(contentsOf: url, encoding: .utf8) {
+      subtitleCues = Self.parseSubtitleCues(text)
+      return
+    }
+    guard url.scheme == "https" else { return }
+    let cache = cachedSubtitle
     var request = URLRequest(url: url)
     for (key, value) in subtitleHeaders {
       request.setValue(value, forHTTPHeaderField: key)
@@ -1253,6 +1448,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
             status == 200 || status == 206
       else { return }
       let cues = Self.parseSubtitleCues(text)
+      if let cache, !cues.isEmpty, data.count <= 2_000_000 {
+        try? data.write(to: cache, options: [.atomic, .completeFileProtection])
+      }
       DispatchQueue.main.async {
         guard case .sidecar(let current) = self.selectedCaptionKind, current == url else { return }
         self.subtitleCues = cues

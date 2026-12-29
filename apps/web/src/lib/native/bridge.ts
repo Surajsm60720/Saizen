@@ -71,7 +71,7 @@ export async function installSaizenBridge(): Promise<void> {
     pickDownloadFolder(): Promise<{ path: string }>
     resetDownloadFolder(): Promise<{ path: string }>
     downloadFolder(): Promise<{ path: string }>
-    playLibraryItem(o: { id: string }): Promise<void>
+    playLibraryItem(o: { id: string; resumeSec?: number; hasNextEpisode?: boolean; autoplayNext?: boolean; totalEpisodes?: number | null }): Promise<void>
     addListener(
       event: 'downloadProgress',
       cb: (p: { jobs: DownloadJob[]; library?: LibraryEntry[] }) => void
@@ -182,7 +182,8 @@ export async function installSaizenBridge(): Promise<void> {
   }>('SaizenModules')
 
   void SaizenPlayer.addListener('playbackProgress', (progress) => {
-    const active = getActivePlayback()
+    const session = getActivePlayback()
+    const active = session?.anilistId === Number(progress.anilistId) ? session : null
     updateWatchProgress({
       anilistId: Number(progress.anilistId),
       episode: Number(progress.episode),
@@ -194,7 +195,7 @@ export async function installSaizenBridge(): Promise<void> {
   }).catch(() => {})
 
   void SaizenPlayer.addListener('playerAction', (p) => {
-    if (p?.action !== 'nextEpisode' && p?.action !== 'changeSource') return
+    if (p?.action !== 'nextEpisode' && p?.action !== 'changeSource' && p?.action !== 'retrySource') return
     dispatchPlayerAction({
       action: p.action,
       anilistId: Number(p.anilistId),
@@ -413,8 +414,8 @@ export async function installSaizenBridge(): Promise<void> {
     async cancelDownload(id) {
       await SaizenTorrent.cancelDownload({ id })
     },
-    async playLibraryItem(id) {
-      await SaizenTorrent.playLibraryItem({ id })
+    async playLibraryItem(id, options) {
+      await SaizenTorrent.playLibraryItem({ id, ...options })
     },
     async storageUsage() {
       return SaizenTorrent.storageUsage()

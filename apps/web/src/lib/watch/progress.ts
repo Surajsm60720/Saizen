@@ -16,6 +16,7 @@ export interface WatchProgress {
   completed: boolean
   /** Last episode number successfully synced to AniList/MAL (Phase 3). */
   syncedEpisode?: number
+  totalEpisodes?: number | null
   updatedAt: number
 }
 
@@ -90,17 +91,18 @@ export function updateWatchProgress(opts: {
   positionSec: number
   durationSec: number
   totalEpisodes?: number | null
+  manual?: boolean
 }): ProgressUpdateResult | null {
   const { anilistId, episode, positionSec, durationSec } = opts
   if (!anilistId || !episode) return null
   if (!Number.isFinite(positionSec) || !Number.isFinite(durationSec)) return null
-  if (durationSec < 30) return null
+  if (!opts.manual && durationSec < 30) return null
 
-  recordProbedDuration(anilistId, episode, durationSec)
+  if (!opts.manual && !isIncognitoMode()) recordProbedDuration(anilistId, episode, durationSec)
 
   const settings = getWatchSettings()
-  const pct = (positionSec / durationSec) * 100
-  const shouldComplete = pct >= settings.markWatchedAtPercent
+  const pct = durationSec > 0 ? (positionSec / durationSec) * 100 : 0
+  const shouldComplete = opts.manual || pct >= settings.markWatchedAtPercent
 
   const key = storageKey(anilistId, episode)
   const map = readMap()
@@ -116,6 +118,7 @@ export function updateWatchProgress(opts: {
     durationSec,
     completed: wasCompleted || shouldComplete,
     syncedEpisode: prev?.syncedEpisode,
+    totalEpisodes: opts.totalEpisodes ?? prev?.totalEpisodes,
     updatedAt: Date.now()
   }
   map[key] = progress
@@ -130,7 +133,7 @@ export function updateWatchProgress(opts: {
   }
 
   // Incognito: never push completions to AniList/MAL or mark pending sync.
-  if (justCompleted && !isIncognitoMode()) {
+  if (justCompleted && !isIncognitoMode() && navigator.onLine) {
     void import('@/lib/auth/sync')
       .then(({ syncListProgress }) =>
         syncListProgress({
@@ -165,7 +168,8 @@ export async function flushPendingListSync(): Promise<void> {
       await syncListProgress({
         anilistId: p.anilistId,
         idMal: p.idMal,
-        episode: p.episode
+        episode: p.episode,
+        totalEpisodes: p.totalEpisodes
       })
     } catch {
       /* keep pending for next attempt */
@@ -191,4 +195,11 @@ export function isEpisodeWatched(
 ): boolean {
   if (listProgress != null && episode > 0 && episode <= listProgress) return true
   return Boolean(getWatchProgress(anilistId, episode)?.completed)
+}
+
+export function markEpisodeWatched(anilistId: number, episode: number, totalEpisodes?: number | null) {
+  const duration = getWatchProgress(anilistId, episode)?.durationSec ?? 0
+  return updateWatchProgress({
+    anilistId, episode, totalEpisodes, positionSec: duration, durationSec: duration, manual: true
+  })
 }

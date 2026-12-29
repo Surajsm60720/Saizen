@@ -27,6 +27,9 @@ import { fetchSkipTimes } from '@/lib/aniskip'
 import { fetchAniZipEpisodes, type AniZipEpisode } from '@/lib/anizip/episodes'
 import { fetchJikanEpisodeList, type JikanEpisodeDetail } from '@/lib/jikan/episodes'
 import getNative from '@/lib/native'
+import { readOfflineTitle, saveOfflineTitle } from '@/lib/anime/offline'
+import { shouldSaveNext } from '@/lib/watch/network'
+import { Switch } from '@/components/ui/switch'
 import { whenBridgeReady } from '@/lib/native/ready'
 import type {
   LibraryEntry,
@@ -39,6 +42,10 @@ import type { AniListStatus } from '@/lib/auth/sync'
 import { listContinueWatching, recordContinueWatching } from '@/lib/watch/continue'
 import { getProbedDurationSec } from '@/lib/watch/episodeMeta'
 import { getWatchProgress, isEpisodeWatched } from '@/lib/watch/progress'
+import { CollectionPicker } from '@/components/saizen/Collections'
+import { FranchiseNext } from '@/components/saizen/FranchiseNext'
+import { sequelChoices } from '@/lib/watch/upNext'
+import { resumePosition, chooseSource, sourceKey } from '@/lib/watch/playback'
 import { setActivePlayback } from '@/lib/watch/activePlayback'
 import { getWatchSettings } from '@/lib/watch/settings'
 import { getDownloadSettings } from '@/lib/downloads/settings'
@@ -100,6 +107,8 @@ function AnimeDetail() {
   const router = useRouter()
   const id = Number(searchParams.get('id') || 0)
 
+  const [autoSave, setAutoSave] = useState(false)
+  const [cached, setCached] = useState(false)
   const [media, setMedia] = useState<AnimeMedia | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -155,7 +164,7 @@ function AnimeDetail() {
     return subscribeIncognitoMode(setIncognito)
   }, [])
 
-  const { jobs } = useDownloadStore()
+  const { jobs, started } = useDownloadStore()
   const queuedEps = useMemo(() => new Set(jobs.filter((job) =>
     job.mediaId === id && !job.isAdult && (!job.isIncognito || incognito) &&
     ['queued', 'downloading', 'paused'].includes(job.status)
@@ -182,6 +191,7 @@ function AnimeDetail() {
       setLoading(true)
       setError('')
       sourceRequest.current++
+      setAutoPlay(false)
       setSelected(null)
       setSheetOpen(false)
       setStreamCandidates([])
@@ -196,16 +206,30 @@ function AnimeDetail() {
       setListProgress(null)
       setListEntry(null)
       setListSheetOpen(false)
-      const cachedFranchise = peekFranchiseGraph(id)
+      const snapshot = readOfflineTitle(id)
+      setCached(Boolean(snapshot))
+      setAutoSave(!isIncognitoMode() && localStorage.getItem(`saizen:auto-save:${id}`) === '1')
+      if (snapshot) {
+        setMedia(snapshot.media)
+        setAniZipByEp(new Map(snapshot.episodes ?? []))
+        setAniZipCount(snapshot.episodeCount ?? null)
+        setLoading(false)
+      }
+      const cachedFranchise = peekFranchiseGraph(id) ?? snapshot?.franchise ?? null
       setFranchise(cachedFranchise)
       setFranchiseLoadedFor(cachedFranchise ? id : null)
       setFranchiseLoading(false)
       try {
+        if (!navigator.onLine && snapshot) return
         const m = await fetchAnime(id)
         if (cancelled) return
-        if (!m) setError('Anime not found')
+        if (!m) {
+          if (!snapshot) setError('Anime not found')
+        }
         else {
           setMedia(m)
+          setCached(false)
+          if (!isAdultMedia(m)) saveOfflineTitle(m)
           const cached = peekViewerListCache()?.find((e) => e.media.id === id)
           if (cached) {
             setListProgress(cached.progress)
@@ -219,13 +243,14 @@ function AnimeDetail() {
           }
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+        if (!cancelled && !snapshot) setError(e instanceof Error ? e.message : String(e))
       } finally {
         if (!cancelled) setLoading(false)
       }
     })()
     return () => {
       cancelled = true
+      sourceRequest.current++
     }
   }, [id, mediaReloadToken])
 
@@ -413,6 +438,10 @@ function AnimeDetail() {
       void fetchAniZipEpisodes(media.id)
         .then((bundle) => {
           if (cancelled) return
+          if (!bundle.episodes.size) return
+          if (!isAdultMedia(media)) saveOfflineTitle(media, {
+            episodes: [...bundle.episodes], episodeCount: bundle.episodeCount
+          })
           setAniZipByEp(bundle.episodes)
           setAniZipCount(bundle.episodeCount)
         })
@@ -435,6 +464,7 @@ function AnimeDetail() {
         if (cancelled) return
         setFranchise(g)
         cacheFranchiseGraph(media.id, g)
+        if (!isAdultMedia(media)) saveOfflineTitle(media, { franchise: g })
         setFranchiseLoadedFor(media.id)
       })
       .catch(() => {
@@ -685,9 +715,14 @@ function AnimeDetail() {
       }))
   }, [media])
 
+  const failedSources = useRef(new Set<string>())
+  const lastSource = useRef<string | null>(null)
+  const [autoPlay, setAutoPlay] = useState(false)
   const searchSources = useCallback(
-    (ep: EpisodeItem) => {
+    (ep: EpisodeItem, automatic = false, retry = false) => {
       if (!media || ep.unreleased) return
+      if (!retry) failedSources.current.clear()
+      setAutoPlay(automatic)
       const request = ++sourceRequest.current
       setSelected(ep)
       setSheetOpen(true)
@@ -705,6 +740,27 @@ function AnimeDetail() {
           await whenBridgeReady()
           if (request !== sourceRequest.current) return
           const native = getNative()
+          const saved = automatic && !retry && downloadedByEp.get(ep.number)
+          if (saved && native.playLibraryItem) {
+            const totalEpisodes = media.episodes ?? null
+            setActivePlayback({ anilistId: media.id, episode: ep.number, idMal: media.idMal, totalEpisodes })
+            lastSource.current = null
+            setStreamStatus('Opening saved episode…')
+            await native.playLibraryItem(saved, {
+              resumeSec: resumePosition(getWatchProgress(media.id, ep.number)),
+              totalEpisodes,
+              isIncognito: isIncognitoMode(),
+              hasNextEpisode: episodes.some(e => e.number === ep.number + 1 && !e.unreleased),
+              autoplayNext: getWatchSettings().autoplayNext
+            })
+            if (request === sourceRequest.current) {
+              recordContinueWatching(media, ep.number)
+              void saveNextEpisode(ep.number)
+              setSheetOpen(false)
+              setAutoPlay(false)
+            }
+            return
+          }
           if (!native.isApp || !native.resolveStreams || !native.listModules) {
             setStreamCandidates([])
             setStreamStatus('Module streams need the iOS app (bridge not ready)')
@@ -749,31 +805,37 @@ function AnimeDetail() {
         }
       })()
     },
-    [media]
+    [media, downloadedByEp, episodes, autoSave, unavailableEps]
   )
 
   useEffect(() => {
-    if (!media || !episodes.length) return
+    if (!media || media.id !== id || !episodes.length || !started) return
 
     function handleAction(action: NativePlayerAction) {
       if (action.anilistId !== media!.id) return
+      setProbedTick(n => n + 1)
       if (action.action === 'nextEpisode') {
         const nextNum = action.episode + 1
         const next = episodes.find((e) => e.number === nextNum && !e.unreleased)
-        if (next) void searchSources(next)
+        if (next) void searchSources(next, true)
         return
       }
-      if (action.action === 'changeSource') {
+      if (action.action === 'changeSource' || action.action === 'resume' || action.action === 'retrySource') {
         const current = episodes.find((e) => e.number === action.episode && !e.unreleased)
-        if (current) void searchSources(current)
+        const retry = action.action === 'retrySource'
+        if (retry && lastSource.current) failedSources.current.add(lastSource.current)
+        if (current) void searchSources(current, action.action !== 'changeSource', retry)
       }
     }
 
     const pending = consumePendingPlayerAction()
     if (pending) handleAction(pending)
 
-    return onPlayerAction(handleAction)
-  }, [media, episodes, searchSources])
+    return onPlayerAction(() => {
+      const action = consumePendingPlayerAction()
+      if (action) handleAction(action)
+    })
+  }, [media, episodes, searchSources, started, id])
 
   async function openTrailer() {
     if (!media) return
@@ -786,7 +848,35 @@ function AnimeDetail() {
     }
   }
 
-  async function enqueueStreamCandidate(candidate: StreamCandidate, episode: EpisodeItem) {
+  const savingNext = useRef(false)
+  async function saveNextEpisode(number: number) {
+    if (!media || !autoSave || isIncognitoMode() || isAdultMedia(media) || savingNext.current) return
+    const next = episodes.find(item => item.number === number + 1 && !item.unreleased)
+    if (!next || unavailableEps.has(next.number)) return
+    const native = getNative()
+    if (!native.storageUsage || !native.resolveStreams) return
+    savingNext.current = true
+    try {
+      const usage = await native.storageUsage()
+      if (!shouldSaveNext({
+        enabled: autoSave, wifi: usage.wifiAvailable === true, freeBytes: usage.freeBytes,
+        episode: next.number, blocked: unavailableEps
+      })) return
+      const candidates = await native.resolveStreams({
+        ...streamMetadata(media), title: displayTitle(media), anilistId: id, episode: next.number,
+        query: media.title.romaji || displayTitle(media), fast: true, allowNsfw: false
+      })
+      const candidate = pickStreamForQuality(candidates, getDownloadSettings().preferredQuality)
+      if (!candidate || isIncognitoMode() || localStorage.getItem(`saizen:auto-save:${id}`) !== '1') return
+      await enqueueStreamCandidate(candidate, next, true)
+    } catch {
+      toast.error('Could not save the next episode. Check Downloads.')
+    } finally {
+      savingNext.current = false
+    }
+  }
+
+  async function enqueueStreamCandidate(candidate: StreamCandidate, episode: EpisodeItem, autoSave = false) {
     if (!media) return
     const native = getNative()
     if (!native.isApp || !native.enqueueDownload) {
@@ -796,6 +886,7 @@ function AnimeDetail() {
     const url = candidate.url?.trim()
     if (!url) throw new Error('Stream candidate has no url')
     await native.enqueueDownload({
+      autoSave,
       source: url,
       kind: candidate.kind === 'hls' ? 'hls' : 'http',
       headers: candidate.headers,
@@ -915,19 +1006,18 @@ function AnimeDetail() {
     }
     const watch = getWatchSettings()
     const totalEpisodes = media.episodes ?? null
-    const hasNextEpisode =
-      typeof totalEpisodes === 'number' &&
-      totalEpisodes > 0 &&
-      selected.number < totalEpisodes
+    const hasNextEpisode = episodes.some(e => e.number === selected.number + 1 && !e.unreleased)
 
     let skipTimes = undefined as PlayStreamOptions['skipTimes']
     if (media.idMal) {
       // episodeLength=0 → AniSkip returns all matches (avoid missing OP/ED when probed duration is off)
       skipTimes =
-        (await fetchSkipTimes(media.idMal, selected.number, 0)) ?? undefined
+        (await Promise.race([
+          fetchSkipTimes(media.idMal, selected.number, 0).catch(() => null),
+          new Promise<null>(resolve => window.setTimeout(() => resolve(null), 1200))
+        ])) ?? undefined
     }
 
-    recordContinueWatching(media, selected.number)
     setActivePlayback({
       anilistId: media.id,
       episode: selected.number,
@@ -952,7 +1042,11 @@ function AnimeDetail() {
       gestureSeekEnabled: watch.gestureSeekEnabled,
       doubleTapSeekSec: watch.doubleTapSeekSec,
       tripleTapSeekSec: watch.tripleTapSeekSec,
+      resumeSec: resumePosition(getWatchProgress(media.id, selected.number)),
+      isIncognito: isIncognitoMode(),
       autoplayNext: watch.autoplayNext,
+      lowData: watch.lowData,
+      bufferAhead: watch.bufferAhead,
       skipTimes
     }
   }
@@ -968,7 +1062,7 @@ function AnimeDetail() {
     }
   ): Promise<boolean> {
     if (!media || !selected) return false
-    sourceRequest.current++
+    const request = ++sourceRequest.current
     setStreamsSearching(false)
     setPlaying(true)
     setStreamStatus(`Starting: ${startLabel}`)
@@ -978,8 +1072,13 @@ function AnimeDetail() {
         throw new Error('CDN Watch requires the iOS app')
       }
       const playOpts = await buildPlayStreamOptions(opts)
+      if (request !== sourceRequest.current) return false
       setStreamStatus('Opening player…')
       await native.playStream(playOpts)
+      if (request !== sourceRequest.current) return false
+      recordContinueWatching(media, selected.number)
+      void saveNextEpisode(selected.number)
+      setSheetOpen(false)
       return true
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -992,6 +1091,7 @@ function AnimeDetail() {
   }
 
   async function playStreamCandidate(candidate: StreamCandidate) {
+    lastSource.current = sourceKey(candidate)
     const label =
       candidate.title ||
       candidate.quality ||
@@ -1017,6 +1117,15 @@ function AnimeDetail() {
       // Non-fatal: playback already started.
     }
   }
+
+  useEffect(() => {
+    if (!autoPlay || !sheetOpen || !streamCandidates.length || playing) return
+    const candidate = chooseSource(streamCandidates, failedSources.current, failedSources.current.size > 0 || getWatchSettings().lowData)
+    if (!candidate && streamsSearching) return
+    setAutoPlay(false)
+    if (candidate) void playStreamCandidate(candidate)
+    else setStreamStatus('No other source found. Choose a source to retry.')
+  }, [autoPlay, sheetOpen, streamCandidates, playing, streamsSearching])
 
   if (loading) {
     return (
@@ -1103,14 +1212,37 @@ function AnimeDetail() {
               ? LIST_STATUS_LABELS[listEntry.status] || listEntry.status
               : null
         }
+        collectionAction={!incognito && !isAdultMedia(media)
+          ? <CollectionPicker item={{ id, title: displayTitle(media), cover: media.coverImage?.large }} />
+          : null}
         continueEpisode={continueEpisode?.number ?? null}
         onContinueWatching={
           continueEpisode
-            ? () => void searchSources(continueEpisode)
+            ? () => void searchSources(continueEpisode, true)
             : null
         }
       />
 
+      {cached && <p role="status" className="text-meta">Saved details · Connect to refresh.</p>}
+      {!incognito && !isAdultMedia(media) && getNative().isApp && (
+        <div className="flex min-h-12 items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">Save next episode</p>
+            <p className="text-meta">On Wi-Fi with at least 1 GB free</p>
+          </div>
+          <Switch aria-label="Save next episode" checked={autoSave} onCheckedChange={enabled => {
+            try {
+              localStorage.setItem(`saizen:auto-save:${id}`, enabled ? '1' : '0')
+              setAutoSave(enabled)
+            } catch {
+              toast.error('Could not save this setting.')
+            }
+          }} />
+        </div>
+      )}
+      {media.episodes && isEpisodeWatched(id, media.episodes, incognito ? null : listProgress) ? (
+        <FranchiseNext title={displayTitle(media)} choices={sequelChoices(media.relations?.edges ?? [])} />
+      ) : null}
       <Tabs
         value={detailTab}
         onValueChange={(next) => {
@@ -1182,14 +1314,8 @@ function AnimeDetail() {
                         return
                       }
                       if (downloadedEps.has(ep.number) && !ep.unreleased) {
-                        const libId = downloadedByEp.get(ep.number)
-                        const native = getNative()
-                        if (libId && native.playLibraryItem) {
-                          void native.playLibraryItem(libId).catch((e) =>
-                            toast.error(e instanceof Error ? e.message : String(e))
-                          )
-                          return
-                        }
+                        void searchSources(ep, true)
+                        return
                       }
                       void searchSources(ep)
                     }}
@@ -1318,6 +1444,11 @@ function AnimeDetail() {
       <EpisodeSourcesSheet
         open={sheetOpen}
         onOpenChange={(open) => {
+          if (!open) {
+            sourceRequest.current++
+            setAutoPlay(false)
+            setStreamsSearching(false)
+          }
           setSheetOpen(open)
         }}
         episode={currentEpisode ?? selected}

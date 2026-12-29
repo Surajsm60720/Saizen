@@ -1,6 +1,7 @@
 import type { AnimeMedia } from '@/lib/anilist'
 import { displayTitle } from '@/lib/anilist'
 
+import { sequelChoices } from './upNext'
 import { getWatchSettings } from './settings'
 import {
   getIncognitoSessionContinueKey,
@@ -19,6 +20,8 @@ export interface ContinueEntry {
   cover?: string | null
   episode: number
   updatedAt: number
+  totalEpisodes?: number | null
+  sequels?: ReturnType<typeof sequelChoices>
 }
 
 type ContinueListener = (entries: ContinueEntry[]) => void
@@ -86,7 +89,8 @@ export function mergeContinueWatching(
 ): ContinueEntry[] {
   if (isIncognitoMode()) return listContinueWatching()
   if (!getWatchSettings().continueWatchingEnabled) return []
-  const merged = reconcileContinueWatching(read(), remote, opts?.dropIds ?? [])
+  const hidden = hiddenTitles()
+  const merged = reconcileContinueWatching(read(), remote.filter(item => !hidden.has(item.anilistId)), opts?.dropIds ?? [])
   write(merged)
   return merged
 }
@@ -100,12 +104,18 @@ export function advanceContinueWatching(
   if (!anilistId || !completedEpisode) return
   const local = read()
   const current = local.find((e) => e.anilistId === anilistId)
+  if (current && current.episode > completedEpisode) return
   const next = advanceContinueAfterCompletion(
     current,
     completedEpisode,
     totalEpisodes
   )
   if (next === 'remove') {
+    if (current?.sequels?.length && !isIncognitoMode()) {
+      try {
+        localStorage.setItem('saizen:franchise', JSON.stringify(current))
+      } catch { /* storage unavailable */ }
+    }
     write(local.filter((e) => e.anilistId !== anilistId))
     return
   }
@@ -128,16 +138,26 @@ export function replaceContinueWatching(remote: ContinueEntry[]): ContinueEntry[
 }
 
 export function recordContinueWatching(
-  media: Pick<AnimeMedia, 'id' | 'title' | 'coverImage'>,
+  media: Pick<AnimeMedia, 'id' | 'title' | 'coverImage' | 'episodes' | 'relations'>,
   episode: number
 ) {
   // Incognito writes only to the ephemeral session rail (never main Home).
   if (!isIncognitoMode() && !getWatchSettings().continueWatchingEnabled) return
+  if (!isIncognitoMode()) {
+    const hidden = hiddenTitles()
+    if (hidden.delete(media.id)) {
+      try {
+        localStorage.setItem('saizen:hidden-continue', JSON.stringify([...hidden]))
+      } catch { /* storage unavailable */ }
+    }
+  }
   const next: ContinueEntry = {
     anilistId: media.id,
     title: displayTitle(media as AnimeMedia),
     cover: media.coverImage?.large ?? media.coverImage?.medium,
     episode,
+    totalEpisodes: media.episodes,
+    sequels: sequelChoices(media.relations?.edges ?? []),
     updatedAt: Date.now()
   }
   const rest = read().filter((e) => e.anilistId !== media.id)
@@ -148,4 +168,36 @@ export function recordContinueWatching(
 export function removeContinueWatching(anilistId: number) {
   if (!anilistId) return
   write(read().filter((e) => e.anilistId !== anilistId))
+}
+
+export function latestFranchise(): ContinueEntry | null {
+  if (isIncognitoMode() || !getWatchSettings().continueWatchingEnabled) return null
+  try {
+    const entry: ContinueEntry | null = JSON.parse(localStorage.getItem('saizen:franchise') ?? 'null')
+    if (!entry || !Array.isArray(entry.sequels)) return null
+    const started = new Set(read().map(item => item.anilistId))
+    const sequels = entry.sequels.filter(item => !started.has(item.id) && !hiddenTitles().has(item.id))
+    return sequels.length ? { ...entry, sequels } : null
+  } catch {
+    return null
+  }
+}
+
+export function hideFromHome(id: number) {
+  if (!isIncognitoMode()) {
+    try {
+      const ids = hiddenTitles()
+      ids.add(id)
+      localStorage.setItem('saizen:hidden-continue', JSON.stringify([...ids]))
+    } catch { /* storage unavailable */ }
+  }
+  removeContinueWatching(id)
+}
+
+function hiddenTitles(): Set<number> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem('saizen:hidden-continue') ?? '[]'))
+  } catch {
+    return new Set()
+  }
 }

@@ -13,8 +13,10 @@ export interface WatchSettings {
   doubleTapSeekSec: number
   /** Seconds per triple-tap seek (10–90). 0 disables triple tap. */
   tripleTapSeekSec: number
-  /** When an episode ends, open the next episode’s source sheet. */
+  /** When an episode ends, play the next episode after a countdown. */
   autoplayNext: boolean
+  lowData: boolean
+  bufferAhead: boolean
 }
 
 const DEFAULTS: WatchSettings = {
@@ -24,7 +26,9 @@ const DEFAULTS: WatchSettings = {
   gestureSeekEnabled: true,
   doubleTapSeekSec: 10,
   tripleTapSeekSec: 30,
-  autoplayNext: false
+  autoplayNext: false,
+  lowData: false,
+  bufferAhead: false
 }
 
 function clampPercent(n: number): number {
@@ -60,7 +64,9 @@ export function getWatchSettings(): WatchSettings {
       gestureSeekEnabled: parsed.gestureSeekEnabled ?? DEFAULTS.gestureSeekEnabled,
       doubleTapSeekSec: clampDoubleTap(parsed.doubleTapSeekSec ?? DEFAULTS.doubleTapSeekSec),
       tripleTapSeekSec: clampTripleTap(parsed.tripleTapSeekSec ?? DEFAULTS.tripleTapSeekSec),
-      autoplayNext: parsed.autoplayNext ?? DEFAULTS.autoplayNext
+      autoplayNext: parsed.autoplayNext ?? DEFAULTS.autoplayNext,
+      lowData: parsed.lowData === true,
+      bufferAhead: parsed.bufferAhead === true
     }
   } catch {
     return { ...DEFAULTS }

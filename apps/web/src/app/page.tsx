@@ -11,6 +11,9 @@ import {
 } from '@/lib/anilist'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
+import { CollectionRails } from '@/components/saizen/Collections'
+import { FranchiseNext } from '@/components/saizen/FranchiseNext'
+import { latestFranchise } from '@/lib/watch/continue'
 import { getWatchSettings } from '@/lib/watch/settings'
 import { subscribeAuthChanged } from '@/lib/auth'
 import { whenBridgeReady } from '@/lib/native/ready'
@@ -67,10 +70,12 @@ export default function HomePage() {
   const [anilistOn, setAnilistOn] = useState(false)
   const [listLoading, setListLoading] = useState(false)
   const pathname = usePathname()
+  const [franchise, setFranchise] = useState<ContinueEntry | null>(null)
   const [showContinue, setShowContinue] = useState(true)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (pathname === '/') {
+      setFranchise(latestFranchise())
       setShowContinue(getWatchSettings().continueWatchingEnabled)
       setContinueWatching(listContinueWatching())
     }
@@ -132,6 +137,7 @@ export default function HomePage() {
 
     const unsubContinue = subscribeContinueWatching((entries) => {
       setContinueWatching(entries)
+      setFranchise(latestFranchise())
     })
     const unsubHome = subscribeHomeSnapshot((snap) => {
       if (isIncognitoMode()) return
@@ -151,7 +157,7 @@ export default function HomePage() {
     setTrending(initial.trending)
     setSeasonal(initial.seasonal)
     setAllTime(initial.allTime)
-    setContinueWatching(isIncognitoMode() ? listContinueWatching() : initial.continueWatching)
+    setContinueWatching(listContinueWatching())
     setRelated(initial.related)
     setGenrePicks(initial.genrePicks)
     setTopGenres(initial.topGenres)
@@ -173,16 +179,22 @@ export default function HomePage() {
 
     void (async () => {
       try {
-        // Public rails don't need the native bridge — start immediately.
-        const publicP = Promise.all([
-          fetchTrending(),
+        // Let the first visible rail use the connection before requesting the rest.
+        const trending = await Promise.allSettled([fetchTrending()])
+        if (cancelled) return
+        const first = trending[0]
+        if (first.status === 'fulfilled' && first.value.length) {
+          setTrending(first.value)
+          setLoading(false)
+        }
+        const personalP = whenBridgeReady().then(() => applyPersonal())
+        const rails = [...trending, ...await Promise.allSettled([
           fetchSeasonPopular(),
           fetchAllTimePopular()
-        ])
-        // Personalization waits only on bridge; runs in parallel with public rails.
-        const personalP = whenBridgeReady().then(() => applyPersonal())
-
-        const [t, s, a] = await publicP
+        ])]
+        const [t, s, a] = rails.map((result, i) => result.status === 'fulfilled'
+          ? result.value : [initial.trending, initial.seasonal, initial.allTime][i])
+        if (rails.every(result => result.status === 'rejected')) throw new Error('Check your connection.')
         if (cancelled) return
 
         setTrending(t)
@@ -295,6 +307,10 @@ export default function HomePage() {
               />
             )}
 
+            {!incognito && <CollectionRails />}
+            {!incognito && franchise?.sequels && (
+              <FranchiseNext title={franchise.title} choices={franchise.sequels} />
+            )}
             <PosterRail
               title="Trending now"
               viewMoreHref="/app/search/"

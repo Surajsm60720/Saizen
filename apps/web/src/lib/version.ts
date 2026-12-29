@@ -1,5 +1,5 @@
 /** App marketing version — keep in sync with iOS MARKETING_VERSION. */
-export const APP_VERSION = '1.5.0'
+export const APP_VERSION = '1.5.1'
 export const APP_VERSION_LABEL = `v${APP_VERSION}`
 
 export type ChangelogEntry = {
@@ -10,6 +10,17 @@ export type ChangelogEntry = {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.1',
+    date: '2026-12-29',
+    title: 'Continue watching on slow connections',
+    highlights: [
+      'Resume where you left off and play the next episode automatically.',
+      'Choose Low data, adjust buffering and try another source when playback stops.',
+      'Save the next episode on Wi-Fi and open cached title details offline.',
+      'Create collections and find sequels on Home.'
+    ]
+  },
   {
     version: '1.5.0',
     date: '2026-12-26',

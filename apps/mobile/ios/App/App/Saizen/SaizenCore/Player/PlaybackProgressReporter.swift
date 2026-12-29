@@ -83,6 +83,10 @@ public struct PlayerSessionOptions {
   public let doubleTapSeekSec: Int
   public let tripleTapSeekSec: Int
   public let autoplayNext: Bool
+  public let resumeSec: Double
+  public let lowData: Bool
+  public let bufferAhead: Bool
+  public let isIncognito: Bool
   public let op: SkipInterval?
   public let ed: SkipInterval?
 
@@ -110,6 +114,10 @@ public struct PlayerSessionOptions {
     doubleTapSeekSec: Int = 10,
     tripleTapSeekSec: Int = 30,
     autoplayNext: Bool = false,
+    resumeSec: Double = 0,
+    lowData: Bool = false,
+    bufferAhead: Bool = false,
+    isIncognito: Bool = false,
     op: SkipInterval?,
     ed: SkipInterval?
   ) {
@@ -122,6 +130,10 @@ public struct PlayerSessionOptions {
     self.doubleTapSeekSec = min(30, max(5, doubleTapSeekSec))
     self.tripleTapSeekSec = tripleTapSeekSec <= 0 ? 0 : min(90, max(10, tripleTapSeekSec))
     self.autoplayNext = autoplayNext
+    self.lowData = lowData
+    self.bufferAhead = bufferAhead
+    self.isIncognito = isIncognito
+    self.resumeSec = resumeSec.isFinite ? max(0, resumeSec) : 0
     self.op = op
     self.ed = ed
   }

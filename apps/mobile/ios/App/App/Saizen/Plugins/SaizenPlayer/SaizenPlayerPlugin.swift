@@ -69,7 +69,7 @@ public class SaizenPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     return true
   }
 
-  private static func parseSessionOptions(_ call: CAPPluginCall) -> PlayerSessionOptions {
+  static func parseSessionOptions(_ call: CAPPluginCall) -> PlayerSessionOptions {
     let skip = call.getObject("skipTimes")
     let op = parseSkipInterval(skip?["op"])
     let ed = parseSkipInterval(skip?["ed"])
@@ -91,6 +91,10 @@ public class SaizenPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
       doubleTapSeekSec: call.getInt("doubleTapSeekSec") ?? 10,
       tripleTapSeekSec: call.getInt("tripleTapSeekSec") ?? 30,
       autoplayNext: call.getBool("autoplayNext") ?? false,
+      resumeSec: call.getDouble("resumeSec") ?? 0,
+      lowData: call.getBool("lowData") ?? false,
+      bufferAhead: call.getBool("bufferAhead") ?? false,
+      isIncognito: call.getBool("isIncognito") ?? false,
       op: op,
       ed: ed
     )

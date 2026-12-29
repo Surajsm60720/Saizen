@@ -72,6 +72,10 @@ export interface SpawnPlayerOptions {
   doubleTapSeekSec?: number
   tripleTapSeekSec?: number
   autoplayNext?: boolean
+  resumeSec?: number
+  lowData?: boolean
+  bufferAhead?: boolean
+  isIncognito?: boolean
   skipTimes?: SkipTimes
 }
 
@@ -87,7 +91,7 @@ export interface NativePlaybackProgress {
 /** Emitted by SaizenPlayer `playerAction` (native → JS). */
 export type NativePlayerAction =
   | { action: 'nextEpisode'; episode: number; anilistId: number }
-  | { action: 'changeSource'; episode: number; anilistId: number }
+  | { action: 'changeSource' | 'resume' | 'retrySource'; episode: number; anilistId: number }
 
 /**
  * Capacitor native bridge contract (window.saizen).
@@ -227,7 +231,7 @@ export interface SaizenNative {
   pauseDownload?(id: string): Promise<void>
   resumeDownload?(id: string): Promise<void>
   cancelDownload?(id: string): Promise<void>
-  playLibraryItem?(id: string): Promise<void>
+  playLibraryItem?(id: string, options?: Pick<SpawnPlayerOptions, 'resumeSec' | 'isIncognito' | 'hasNextEpisode' | 'autoplayNext' | 'totalEpisodes'>): Promise<void>
   storageUsage?(): Promise<StorageUsage>
   clearCache?(): Promise<void>
   pickDownloadFolder?(): Promise<{ path: string }>

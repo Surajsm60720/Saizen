@@ -21,6 +21,7 @@ export function AnimeHeader({
   onTrailer,
   onEditList,
   listStatusLabel,
+  collectionAction,
   onContinueWatching,
   continueEpisode,
   className
@@ -46,6 +47,7 @@ export function AnimeHeader({
   /** User list status label, e.g. Watching */
   listStatusLabel?: string | null
   /** Jump to sources for the resume episode */
+  collectionAction?: React.ReactNode
   onContinueWatching?: (() => void) | null
   /** Episode number shown on the continue CTA */
   continueEpisode?: number | null
@@ -95,13 +97,14 @@ export function AnimeHeader({
         </div>
         {!!genres?.length && <p className="mt-3 text-meta">{genres.slice(0, 6).join(' · ')}</p>}
         {description && <p className="mt-3 line-clamp-4 text-sm text-muted-foreground">{description}</p>}
-        {(onContinueWatching || onTrailer || onEditList) && (
+        {(collectionAction || onContinueWatching || onTrailer || onEditList) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {onContinueWatching && continueEpisode != null && (
               <Button className="min-h-11 flex-1 gap-2" onClick={onContinueWatching}>
                 <Play className="size-4 fill-current" />Continue episode {continueEpisode}
               </Button>
             )}
+            {collectionAction}
             {onTrailer && <Button variant="secondary" className="min-h-11" onClick={onTrailer}>Trailer</Button>}
             {onEditList && (
               <Button variant="outline" className="min-h-11 gap-1.5" onClick={onEditList}>

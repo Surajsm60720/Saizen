@@ -298,7 +298,8 @@ public class SaizenTorrentPlugin: CAPPlugin, CAPBridgedPlugin {
             context: PlaybackContext(
               anilistId: job.mediaId,
               episode: job.episode,
-              idMal: nil
+              idMal: nil,
+              options: SaizenPlayerPlugin.parseSessionOptions(call)
             ),
             onDismiss: nil
           )
@@ -316,7 +317,7 @@ public class SaizenTorrentPlugin: CAPPlugin, CAPBridgedPlugin {
       "source", "mediaId", "episode", "seriesTitle", "episodeTitle", "poster",
       "resolution", "sourceLabel", "seasonLabel", "maxParallelDownloads", "wifiOnly",
       "preferredQuality", "torrentPersist", "torrentStreamedDownload", "torrentSpeed",
-      "maxConns", "hashes", "ids", "id", "kind", "isIncognito", "isAdult"
+      "maxConns", "hashes", "ids", "id", "kind", "isIncognito", "isAdult", "autoSave"
     ]
     for key in keys {
       if let n = call.getInt(key) {

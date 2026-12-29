@@ -337,14 +337,20 @@ export default function SettingsPage() {
               </SettingsRow>
               <SettingsRow
                 label="Autoplay next"
-                hint="Show sources for the next episode"
+                hint="Play the next episode after 5 seconds"
                 showSeparator
               >
                 <Switch
                   checked={settings.autoplayNext}
                   onCheckedChange={(v) => patch({ autoplayNext: v })}
-                  aria-label="Autoplay next episode sources"
+                  aria-label="Autoplay next episode"
                 />
+              </SettingsRow>
+              <SettingsRow label="Low data" hint="Prefer smaller streams on slow connections" showSeparator>
+                <Switch checked={settings.lowData} onCheckedChange={lowData => patch({ lowData })} aria-label="Low data" />
+              </SettingsRow>
+              <SettingsRow label="Buffer ahead" hint="Load more video for gaps in coverage" showSeparator>
+                <Switch checked={settings.bufferAhead} onCheckedChange={bufferAhead => patch({ bufferAhead })} aria-label="Buffer ahead" />
               </SettingsRow>
               <SettingsRow label="Default quality" hint="For streaming and downloads" showSeparator>
                 <select

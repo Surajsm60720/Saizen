@@ -1,16 +1,27 @@
 'use client'
 
 import Link from 'next/link'
-import { Play } from 'lucide-react'
+import { useState } from 'react'
+import { useDownloadStore } from '@/lib/downloads/store'
+import { isIncognitoMode } from '@/lib/privacy/incognito'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import getNative from '@/lib/native'
+import { resumePosition } from '@/lib/watch/playback'
+import { toast } from 'sonner'
+import { Play, MoreHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { hapticPress } from '@/lib/haptics'
 import { rememberCurrentScroll } from '@/lib/nav/scrollMemory'
-import type { ContinueEntry } from '@/lib/watch/continue'
-import { getWatchProgress } from '@/lib/watch/progress'
+import { hideFromHome, type ContinueEntry } from '@/lib/watch/continue'
+import { getWatchProgress, markEpisodeWatched } from '@/lib/watch/progress'
 import { dispatchPlayerAction } from '@/lib/watch/playerActions'
 
 export function ContinueCard({ entry, className }: { entry: ContinueEntry; className?: string }) {
   const { anilistId, episode, title, cover } = entry
+  const [open, setOpen] = useState(false)
+  const { library } = useDownloadStore()
+  const saved = library.find(item => item.mediaId === anilistId && item.episode === episode &&
+    (item.status === 'completed' || item.progress >= 1) && !item.isAdult && (!item.isIncognito || isIncognitoMode()))
   const progress = getWatchProgress(anilistId, episode)
   const fraction = progress && progress.durationSec > 0 && !progress.completed
     ? Math.min(1, progress.positionSec / progress.durationSec)
@@ -34,16 +45,40 @@ export function ContinueCard({ entry, className }: { entry: ContinueEntry; class
         <div className="min-w-0">
           <strong className="line-clamp-2 text-[0.9375rem] leading-tight">{title}</strong>
           <p className="mt-1 text-[0.8125rem] text-muted-foreground">
-            Episode {episode}{remaining > 0 && ` · ${remaining} min left`}
+            {saved ? 'Offline' : remaining > 0 ? 'Resume' : 'Next'} · Ep {episode}
+            {remaining > 0 && ` · ${remaining} min left`}
           </p>
         </div>
       </Link>
-      <Link href={href} scroll={false} aria-label={`Choose a source for ${title}, episode ${episode}`}
+      <button type="button" className="grid size-11 shrink-0 place-items-center text-muted-foreground"
+        aria-label={`Options for ${title}`} onClick={() => setOpen(true)}>
+        <MoreHorizontal className="size-5" />
+      </button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="bottom" className="space-y-2 pb-[calc(1rem+var(--safe-bottom))]">
+          <SheetTitle>{title} · Episode {episode}</SheetTitle>
+          <button type="button" className="min-h-11 text-left" onClick={() => {
+            setOpen(false)
+            markEpisodeWatched(anilistId, episode, entry.totalEpisodes)
+          }}>Mark episode watched</button>
+          <button type="button" className="min-h-11 text-left" onClick={() => {
+            setOpen(false)
+            hideFromHome(anilistId)
+          }}>Hide from Home</button>
+        </SheetContent>
+      </Sheet>
+      <Link href={href} scroll={false} aria-label={`Play ${title}, episode ${episode}`}
         onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           rememberCurrentScroll()
           hapticPress('medium')
-          dispatchPlayerAction({ action: 'changeSource', anilistId, episode })
+          if (saved && !navigator.onLine) {
+            event.preventDefault()
+            void getNative().playLibraryItem?.(saved.id, { resumeSec: resumePosition(progress), isIncognito: isIncognitoMode() })
+              .catch(() => toast.error('Could not open this download.'))
+            return
+          }
+          dispatchPlayerAction({ action: 'resume', anilistId, episode })
         }}
         className="saizen-press grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
         <Play className="size-4 fill-current" />

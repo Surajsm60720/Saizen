@@ -95,6 +95,7 @@ export interface DownloadJob {
 }
 
 export interface EnqueueDownloadOptions {
+  autoSave?: boolean
   source: string
   mediaId: number
   episode: number
@@ -113,6 +114,7 @@ export interface EnqueueDownloadOptions {
 }
 
 export interface StorageUsage {
+  wifiAvailable?: boolean
   libraryBytes: number
   cacheBytes: number
   freeBytes: number

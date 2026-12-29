@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import { installSaizenBridge } from '@/lib/native/bridge'
 import { refreshNative } from '@/lib/native'
+import { flushPendingListSync } from '@/lib/watch/progress'
 import { markBridgeReady } from '@/lib/native/ready'
 import { hydrateTokenMirrors, scrubLegacyCredentialSecrets, clearOAuthCredentialOverrides } from '@/lib/auth'
 import { GlassTabBar, getGlassTabItems } from '@/components/saizen/GlassTabBar'
@@ -37,6 +38,10 @@ import SettingsPage from './app/settings/page'
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
+  const [visited, setVisited] = useState(() => new Set([pathname]))
+  useEffect(() => {
+    setVisited(current => current.has(pathname) ? current : new Set([...current, pathname]))
+  }, [pathname])
   const [adultMode, setAdultMode] = useState(false)
   const desktopNav = getGlassTabItems(adultMode).map((item) => ({
     href: item.href,
@@ -67,6 +72,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
+    const reconnect = () => void flushPendingListSync()
+    window.addEventListener('online', reconnect)
+    return () => window.removeEventListener('online', reconnect)
+  }, [])
+
+  useEffect(() => {
     applyAppearance()
     void (async () => {
       await installSaizenBridge()
@@ -77,6 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       markBridgeReady()
       setDownloadSettings({})
       initDownloadStore()
+      if (navigator.onLine) void flushPendingListSync()
     })()
   }, [])
 
@@ -353,7 +365,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {...(!isHome ? { inert: true } : {})}
         >
           <PaneErrorBoundary name="Home">
-            <HomePage />
+            {isHome || visited.has('/') ? <HomePage /> : null}
           </PaneErrorBoundary>
         </div>
         <div
@@ -362,7 +374,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {...(!isSearch ? { inert: true } : {})}
         >
           <PaneErrorBoundary name="Search">
-            <SearchPage />
+            {isSearch || [...visited].some(path => path.startsWith('/app/search')) ? <SearchPage /> : null}
           </PaneErrorBoundary>
         </div>
         <div
@@ -371,7 +383,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {...(!isSchedule ? { inert: true } : {})}
         >
           <PaneErrorBoundary name="Schedule">
-            <SchedulePage />
+            {isSchedule || [...visited].some(path => path.startsWith('/app/schedule')) ? <SchedulePage /> : null}
           </PaneErrorBoundary>
         </div>
         <div
@@ -380,7 +392,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {...(!isSettings ? { inert: true } : {})}
         >
           <PaneErrorBoundary name="Settings">
-            <SettingsPage />
+            {isSettings || [...visited].some(path => path.startsWith('/app/settings')) ? <SettingsPage /> : null}
           </PaneErrorBoundary>
         </div>
         {!keepAliveRoute ? (

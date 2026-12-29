@@ -52,7 +52,7 @@ export function reconcileContinueWatching(
     const episode = Math.max(prev.episode, e.episode)
     const updatedAt = Math.max(prev.updatedAt, e.updatedAt)
     const newer = e.updatedAt >= prev.updatedAt ? e : prev
-    map.set(e.anilistId, { ...newer, episode, updatedAt })
+    map.set(e.anilistId, { ...prev, ...newer, episode, updatedAt })
   }
 
   return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24)

@@ -8,6 +8,12 @@ import { Switch } from '@/components/ui/switch'
 import Link from 'next/link'
 import { ChevronDown, ChevronLeft, Pause, Play, X, RotateCw } from 'lucide-react'
 import getNative from '@/lib/native'
+import { getWatchSettings } from '@/lib/watch/settings'
+import { resumePosition } from '@/lib/watch/playback'
+import { getWatchProgress } from '@/lib/watch/progress'
+import { nextSavedEpisode } from '@/lib/watch/upNext'
+import { setActivePlayback } from '@/lib/watch/activePlayback'
+import { onPlayerAction, consumePendingPlayerAction } from '@/lib/watch/playerActions'
 import { cn } from '@/lib/utils'
 import {
   formatBytes,
@@ -39,6 +45,17 @@ export default function DownloadsPage() {
   const { jobs, library, usage, folder, started } = useDownloadStore()
   const actions = useDownloadActions()
   const [settings, setSettings] = useState<DownloadUiSettings>(() => getDownloadSettings())
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    const refresh = () => setOffline(!navigator.onLine)
+    refresh()
+    window.addEventListener('online', refresh)
+    window.addEventListener('offline', refresh)
+    return () => {
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('offline', refresh)
+    }
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [incognito, setIncognito] = useState(false)
   const [adultMode, setAdultMode] = useState(false)
@@ -121,6 +138,28 @@ export default function DownloadsPage() {
     [library, incognito, adultMode]
   )
 
+  const visible = grouped.flatMap(([, items]) => items)
+  function playSaved(item: LibraryEntry) {
+    const { mediaId, episode } = item
+    const progress = getWatchProgress(mediaId, episode)
+    setActivePlayback({ anilistId: mediaId, episode })
+    void getNative().playLibraryItem?.(item.id, {
+      resumeSec: resumePosition(progress),
+      isIncognito: incognito || item.isAdult || item.isIncognito,
+      hasNextEpisode: Boolean(nextSavedEpisode(visible, item)),
+      autoplayNext: getWatchSettings().autoplayNext
+    }).catch(() => toast.error('Could not open this download.'))
+  }
+
+  useEffect(() => onPlayerAction(action => {
+    if (action.action !== 'nextEpisode') return
+    const next = nextSavedEpisode(visible, { mediaId: action.anilistId, episode: action.episode })
+    if (next) {
+      consumePendingPlayerAction()
+      playSaved(next)
+    }
+  }), [visible])
+
   if (!started) return <p role="status" className="text-meta py-6">Checking downloads…</p>
 
   return (
@@ -141,7 +180,8 @@ export default function DownloadsPage() {
       ) : null}
 
       <div className="space-y-6">
-        {active.length > 0 ? (
+        {offline && <p role="status" className="text-sm text-muted-foreground">Offline · Play saved episodes below.</p>}
+        {active.length > 0 && !offline ? (
           <SettingsGroup title="Queue">
             {active.map((job) => {
               const resume = job.status === 'paused' || job.status === 'failed'
@@ -222,9 +262,8 @@ export default function DownloadsPage() {
                 items={items}
                 busy={busy}
                 onPlay={(id) => {
-                  void getNative()
-                    .playLibraryItem?.(id)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : String(e)))
+                  const item = items.find(entry => entry.id === id)
+                  if (item) playSaved(item)
                 }}
                 onDelete={(ids) => {
                   const target = ids.length === 1 ? 'this episode' : `all ${ids.length} episodes`
@@ -236,6 +275,9 @@ export default function DownloadsPage() {
           )}
         </SettingsGroup>
 
+        {offline && active.length > 0 && (
+          <p className="text-meta">{active.length} pending downloads. Connect to manage your queue.</p>
+        )}
         <SettingsGroup
           title="Storage"
         >
