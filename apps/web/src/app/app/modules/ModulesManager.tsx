@@ -393,7 +393,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
         e.scriptUrl.toLowerCase().startsWith('https://')
     )
     if (!targets.length) {
-      setStatus('Catalog added — open Browse to install modules')
+      setStatus('This catalog has no active adult sources.')
       return
     }
     let lastList = installed
@@ -434,7 +434,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
       setStatus(`Installed with ${failed.length} error(s)`)
     } else {
       setStatus(
-        `Installed ${targets.map((t) => t.sourceName).join(', ')}. Enable them, then Watch an adult title.`
+        `Installed ${targets.map((t) => t.sourceName).join(', ')}.`
       )
     }
   }
@@ -453,33 +453,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
         setError('Extra catalogs require the iOS app')
         return
       }
-      setBusyId('custom')
-      setError('')
-      setStatus('Adding catalog…')
-      try {
-        setExtraCatalogs(await native.addExtraModuleCatalog(url))
-        setCustomUrl('')
-        setCustomName('')
-        let entries: ModuleCatalogEntry[] = []
-        if (native.browseModuleCatalog) {
-          entries = asCatalogList(await native.browseModuleCatalog())
-          setCatalog(entries)
-        }
-        if (showNsfw) {
-          const nsfwEntries = entries.filter(isNsfwEntry)
-          await installCatalogEntries(nsfwEntries)
-        } else {
-          setAddOpen(false)
-          setTab('browse')
-          setStatus(
-            'Catalog added. NSFW modules appear under Adult → Modules when Adult Mode is on.'
-          )
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      } finally {
-        setBusyId(null)
-      }
+      await addExtraCatalog(url)
       return
     }
 
@@ -526,20 +500,19 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
     setError('')
     setStatus('Adding catalog…')
     try {
-      setExtraCatalogs(await native.addExtraModuleCatalog(url))
+      const { catalogs, entries } = await native.addExtraModuleCatalog(url)
+      setExtraCatalogs(catalogs)
       setExtraCatalogUrl('')
-      let entries: ModuleCatalogEntry[] = []
-      if (native.browseModuleCatalog) {
-        entries = asCatalogList(await native.browseModuleCatalog())
-        setCatalog(entries)
-      }
+      setCustomUrl('')
+      setCustomName('')
+      setAddOpen(false)
+      const ids = new Set(entries.map(entry => entry.id))
+      setCatalog(current => [...current.filter(entry => !ids.has(entry.id)), ...entries])
       if (showNsfw) {
-        const nsfwEntries = entries.filter(isNsfwEntry)
-        await installCatalogEntries(nsfwEntries)
+        await installCatalogEntries(entries.filter(isNsfwEntry))
       } else {
-        setStatus(
-          'Catalog added. NSFW modules appear under Adult → Modules when Adult Mode is on.'
-        )
+        setTab('browse')
+        setStatus('Catalog added. Open Browse to install its sources.')
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -853,16 +826,16 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
               <div className="mt-2 flex flex-col gap-2 pb-1">
                 <p className="text-xs text-muted-foreground">
                   {showNsfw
-                    ? 'Connect the private GitHub catalog or enter another HTTPS catalog URL.'
+                    ? 'Enter an HTTPS catalog URL to install its adult sources.'
                     : 'Enter an HTTPS index.json URL to add its sources to Browse.'}
                 </p>
                 {showNsfw && (
                   <Button
                     variant="outline"
                     disabled={!isApp || busyId === 'extra-catalog'}
-                    onClick={() => void addExtraCatalog('https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/index.json')}
+                    onClick={() => void addExtraCatalog('https://saizen.vercel.app/modules/index.json')}
                   >
-                    Connect private GitHub catalog
+                    Install Saizen catalog
                   </Button>
                 )}
                 <Input

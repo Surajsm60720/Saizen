@@ -61,7 +61,6 @@ public enum ModuleStoreError: Error, LocalizedError {
   case emptyName
   case persistFailed
   case catalogUrlNotScript
-  case privateCatalogAccess
 
   public var errorDescription: String? {
     switch self {
@@ -79,8 +78,6 @@ public enum ModuleStoreError: Error, LocalizedError {
       return "Failed to persist module library"
     case .catalogUrlNotScript:
       return "That URL is a module catalog (index.json), not a script. Add it under Extra catalog URL, turn on Show NSFW, then Install Hstream from Browse."
-    case .privateCatalogAccess:
-      return "Add the private catalog again in Adult → Modules and check GitHub read access."
     }
   }
 }
@@ -315,7 +312,7 @@ public final class ModuleStore: @unchecked Sendable {
     baseUrl: String?,
     nsfw: Bool = false
   ) async throws {
-    let url = try Self.requireHttpsURL(scriptUrlString)
+    let url = ModuleLibraryClient.publicURL(for: try Self.requireHttpsURL(scriptUrlString))
     let data = try await Self.downloadScript(from: url)
 
     ensureLayout()
@@ -442,6 +439,9 @@ public final class ModuleStore: @unchecked Sendable {
   /// Prefer storing `id.js` relative to Modules dir (survives container path changes).
   private static func normalizeScriptPath(_ module: InstalledModule) -> InstalledModule {
     var m = module
+    if let url = URL(string: m.scriptUrl) {
+      m.scriptUrl = ModuleLibraryClient.publicURL(for: url).absoluteString
+    }
     let stored = m.scriptPath
     if stored.hasPrefix("/") {
       m.scriptPath = (stored as NSString).lastPathComponent

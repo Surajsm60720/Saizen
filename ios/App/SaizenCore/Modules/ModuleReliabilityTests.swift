@@ -29,19 +29,16 @@ enum ModuleReliabilityTests {
     let merged = ModuleLibraryClient.merge([[], [custom], [custom]])
     precondition(merged.first?.id == "extra" && merged.filter { $0.id == "extra" }.count == 1)
     precondition(ModuleLibraryClient.merge([]).count >= 3)
-    let catalog = ModuleLibraryClient.privateCatalog
+    let legacy = "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/"
     for file in ["index.json", "hstream.js", "haho.js", "hentaimama.js", "hentaihaven.js"] {
-      let url = catalog.deletingLastPathComponent().appendingPathComponent(file)
-      let endpoint = ModuleLibraryClient.privateEndpoint(for: url)
-      precondition(endpoint?.host == "api.github.com")
-      precondition(endpoint?.path == "/repos/Surajsm60720/saizen-modules/contents/\(file)")
+      let url = URL(string: legacy + file)!
+      let migrated = ModuleLibraryClient.publicURL(for: url)
+      precondition(migrated.absoluteString == "https://saizen.vercel.app/modules/" + file)
+      precondition(ModuleLibraryClient.publicURL(for: migrated) == migrated)
     }
-    for url in [
-      "https://raw.githubusercontent.com/another/saizen-modules/main/hstream.js",
-      "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/other.js",
-      "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/hstream.js?ref=other"
-    ] {
-      precondition(ModuleLibraryClient.privateEndpoint(for: URL(string: url)!) == nil)
+    for raw in [legacy + "other.js", legacy + "hstream.js?ref=other", "https://example.org/hstream.js"] {
+      let url = URL(string: raw)!
+      precondition(ModuleLibraryClient.publicURL(for: url) == url)
     }
     let name = "saizen.test." + UUID().uuidString
     let defaults = UserDefaults(suiteName: name)!

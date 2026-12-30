@@ -118,7 +118,7 @@ const SaizenModules = registerPlugin<{
   listModules(): Promise<{ modules: InstalledModule[] }>
   browseModuleCatalog(): Promise<{ entries: ModuleCatalogEntry[] }>
   listExtraModuleCatalogs(): Promise<{ catalogs: ExtraModuleCatalog[] }>
-  addExtraModuleCatalog(o: { url: string }): Promise<{ catalogs: ExtraModuleCatalog[] }>
+  addExtraModuleCatalog(o: { url: string }): Promise<{ catalogs: ExtraModuleCatalog[]; entries: ModuleCatalogEntry[] }>
   removeExtraModuleCatalog(o: { url: string }): Promise<{ catalogs: ExtraModuleCatalog[] }>
   installModule(o: InstallModuleOptions): Promise<{ modules: InstalledModule[] }>
   installModuleFromUrl(o: InstallModuleFromUrlOptions): Promise<{ modules: InstalledModule[] }>
@@ -182,8 +182,8 @@ export function installSaizenBridge(): void {
       return catalogs ?? []
     },
     async addExtraModuleCatalog(url) {
-      const { catalogs } = await SaizenModules.addExtraModuleCatalog({ url })
-      return catalogs ?? []
+      const { catalogs, entries } = await SaizenModules.addExtraModuleCatalog({ url })
+      return { catalogs: catalogs ?? [], entries: entries ?? [] }
     },
     async removeExtraModuleCatalog(url) {
       const { catalogs } = await SaizenModules.removeExtraModuleCatalog({ url })

@@ -153,7 +153,7 @@ export interface SaizenNative {
   listModules?(): Promise<InstalledModule[]>
   browseModuleCatalog?(): Promise<ModuleCatalogEntry[]>
   listExtraModuleCatalogs?(): Promise<ExtraModuleCatalog[]>
-  addExtraModuleCatalog?(url: string): Promise<ExtraModuleCatalog[]>
+  addExtraModuleCatalog?(url: string): Promise<{ catalogs: ExtraModuleCatalog[]; entries: ModuleCatalogEntry[] }>
   removeExtraModuleCatalog?(url: string): Promise<ExtraModuleCatalog[]>
   installModule?(options: InstallModuleOptions): Promise<InstalledModule[]>
   installModuleFromUrl?(options: InstallModuleFromUrlOptions): Promise<InstalledModule[]>

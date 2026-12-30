@@ -1,5 +1,5 @@
 /** App marketing version — keep in sync with iOS MARKETING_VERSION. */
-export const APP_VERSION = '1.5.2'
+export const APP_VERSION = '1.5.3'
 export const APP_VERSION_LABEL = `v${APP_VERSION}`
 
 export type ChangelogEntry = {
@@ -10,6 +10,15 @@ export type ChangelogEntry = {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.3',
+    date: '2026-12-30',
+    title: 'Install the Saizen catalog with one tap',
+    highlights: [
+      'Open Adult → Modules → Browse and select Install Saizen catalog.',
+      'Add a catalog URL to install only its adult sources. No GitHub token is required.'
+    ]
+  },
   {
     version: '1.5.2',
     date: '2026-12-30',

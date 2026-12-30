@@ -4,50 +4,25 @@ public enum ModuleLibraryClient {
   public static let catalogURL = URL(string: "https://library.cufiy.net/api/modules.json")!
 
   private static let extraCatalogsKey = "saizen.modules.extraCatalogUrls"
-  static let privateCatalog = URL(string: "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/index.json")!
-  static let privateCatalogAccount = "saizen-modules.contents"
+  static let publicCatalog = URL(string: "https://saizen.vercel.app/modules/index.json")!
+  private static let legacyRoot = "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/"
 
-  // Only the five known files can use this credential. Catalog entries and
-  // module scripts cannot choose the destination of an authenticated request.
-  static func privateEndpoint(for url: URL) -> URL? {
+  // Upgrade saved v1.5.2 URLs without redirecting unrelated custom modules.
+  static func publicURL(for url: URL) -> URL {
     let file = url.lastPathComponent
     guard ["index.json", "hstream.js", "haho.js", "hentaimama.js", "hentaihaven.js"].contains(file),
-          url == privateCatalog.deletingLastPathComponent().appendingPathComponent(file) else { return nil }
-    return URL(string: "https://api.github.com/repos/Surajsm60720/saizen-modules/contents/\(file)?ref=main")
+          url.absoluteString == legacyRoot + file else { return url }
+    return publicCatalog.deletingLastPathComponent().appendingPathComponent(file)
   }
 
-  private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-      completionHandler(nil)
-    }
-  }
-
-  static func data(for url: URL, token: String? = nil, timeout: TimeInterval = 60) async throws -> Data {
-    var request = URLRequest(url: url, timeoutInterval: timeout)
-    let endpoint = privateEndpoint(for: url)
-    if let endpoint {
-      #if os(iOS)
-      let credential = token ?? SaizenKeychain.get(account: privateCatalogAccount)
-      #else
-      let credential = token
-      #endif
-      guard let credential, !credential.isEmpty, !credential.contains(where: \.isWhitespace) else {
-        throw ModuleStoreError.privateCatalogAccess
-      }
-      request = URLRequest(url: endpoint, timeoutInterval: 15)
-      request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
-      request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
-    }
+  static func data(for url: URL, timeout: TimeInterval = 60) async throws -> Data {
+    guard url.scheme?.lowercased() == "https" else { throw ModuleFetchError.nonHttps }
+    let request = URLRequest(url: publicURL(for: url), timeoutInterval: timeout)
     let session = URLSession(configuration: .ephemeral)
     defer { session.invalidateAndCancel() }
-    let (data, response) = try await session.data(for: request, delegate: endpoint == nil ? nil : NoRedirects())
+    let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
     guard (200..<300).contains(http.statusCode) else {
-      if endpoint != nil, [401, 403, 404].contains(http.statusCode) {
-        throw ModuleStoreError.privateCatalogAccess
-      }
       throw ModuleStoreError.downloadFailed(http.statusCode)
     }
     return data
@@ -56,11 +31,16 @@ public enum ModuleLibraryClient {
   /// User-added HTTPS catalog index URLs (e.g. personal NSFW `index.json`).
   public static func extraCatalogURLs() -> [URL] {
     let raw = UserDefaults.standard.stringArray(forKey: extraCatalogsKey) ?? []
-    return raw.compactMap { URL(string: $0) }.filter { $0.scheme?.lowercased() == "https" }
+    let urls = raw.compactMap { URL(string: $0) }.filter { $0.scheme?.lowercased() == "https" }
+    var seen = Set<URL>()
+    let migrated = urls.map(publicURL).filter { seen.insert($0).inserted }
+    if migrated != urls { setExtraCatalogURLs(migrated) }
+    return migrated
   }
 
   public static func setExtraCatalogURLs(_ urls: [URL]) {
     let https = urls
+      .map(publicURL)
       .filter { $0.scheme?.lowercased() == "https" }
       .map(\.absoluteString)
     // Dedupe preserving order
@@ -77,6 +57,7 @@ public enum ModuleLibraryClient {
     guard url.scheme?.lowercased() == "https" else {
       throw ModuleStoreError.nonHttps(url.absoluteString)
     }
+    let url = publicURL(for: url)
     var urls = extraCatalogURLs()
     if !urls.contains(where: { $0.absoluteString == url.absoluteString }) {
       urls.append(url)
@@ -87,7 +68,7 @@ public enum ModuleLibraryClient {
 
   @discardableResult
   public static func removeExtraCatalogURL(_ url: URL) -> [URL] {
-    let next = extraCatalogURLs().filter { $0.absoluteString != url.absoluteString }
+    let next = extraCatalogURLs().filter { $0 != publicURL(for: url) }
     setExtraCatalogURLs(next)
     return next
   }
@@ -130,8 +111,14 @@ public enum ModuleLibraryClient {
     return merge(catalogs)
   }
 
-  public static func fetchCatalog(from url: URL, token: String? = nil) async throws -> [ModuleCatalogEntry] {
-    let data = try await data(for: url, token: token, timeout: 8)
+  static func importCatalog(from url: URL) async throws -> (urls: [URL], entries: [ModuleCatalogEntry]) {
+    let entries = try await fetchCatalog(from: url)
+    guard !entries.isEmpty else { throw ModuleFetchError.badResponse }
+    return (try addExtraCatalogURL(url), entries)
+  }
+
+  public static func fetchCatalog(from url: URL) async throws -> [ModuleCatalogEntry] {
+    let data = try await data(for: url, timeout: 8)
     return try JSONDecoder().decode([ModuleCatalogEntry].self, from: data)
   }
 

@@ -1,6 +1,5 @@
 import Capacitor
 import Foundation
-import UIKit
 
 /// Capacitor plugin: CDN stream module library (install / enable / order) + resolve/play.
 @objc(SaizenModulesPlugin)
@@ -56,6 +55,10 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @objc func listExtraModuleCatalogs(_ call: CAPPluginCall) {
+    // Retire the dedicated v1.5.2 credential after the public catalog migration.
+    if SaizenKeychain.get(account: "saizen-modules.contents") != nil {
+      SaizenKeychain.delete(account: "saizen-modules.contents")
+    }
     let catalogs = ModuleLibraryClient.extraCatalogURLs().map {
       ["url": $0.absoluteString] as [String: Any]
     }
@@ -69,47 +72,16 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
       reject(call, "Missing or invalid url")
       return
     }
-    Task { @MainActor in
+    Task {
       do {
-        if url == ModuleLibraryClient.privateCatalog {
-          guard let token = await requestCatalogToken() else {
-            reject(call, "Catalog setup cancelled.")
-            return
-          }
-          let entries = try await ModuleLibraryClient.fetchCatalog(from: url, token: token)
-          guard !entries.isEmpty, entries.allSatisfy({ $0.isNsfw }),
-                SaizenKeychain.set(token, account: ModuleLibraryClient.privateCatalogAccount) else {
-            throw ModuleStoreError.privateCatalogAccess
-          }
-        }
-        let urls = try ModuleLibraryClient.addExtraCatalogURL(url)
-        resolve(call, ["catalogs": urls.map { ["url": $0.absoluteString] as [String: Any] }])
+        let result = try await ModuleLibraryClient.importCatalog(from: url)
+        self.resolve(call, [
+          "catalogs": result.urls.map { ["url": $0.absoluteString] as [String: Any] },
+          "entries": result.entries.map { Self.encodeCatalogEntry($0) }
+        ])
       } catch {
-        reject(call, error.localizedDescription)
+        self.reject(call, error.localizedDescription)
       }
-    }
-  }
-
-  @MainActor
-  private func requestCatalogToken() async -> String? {
-    guard let presenter = bridge?.viewController, presenter.presentedViewController == nil else { return nil }
-    return await withCheckedContinuation { continuation in
-      let alert = UIAlertController(
-        title: "Private GitHub catalog",
-        message: "Enter a fine-grained token with read access to Contents in saizen-modules. The token stays in your Keychain.",
-        preferredStyle: .alert
-      )
-      alert.addTextField {
-        $0.isSecureTextEntry = true
-        $0.autocorrectionType = .no
-        $0.autocapitalizationType = .none
-        $0.placeholder = "GitHub token"
-      }
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in continuation.resume(returning: nil) })
-      alert.addAction(UIAlertAction(title: "Connect", style: .default) { [weak alert] _ in
-        continuation.resume(returning: alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines))
-      })
-      presenter.present(alert, animated: true)
     }
   }
 
@@ -121,9 +93,6 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
       return
     }
     let urls = ModuleLibraryClient.removeExtraCatalogURL(url)
-    if url == ModuleLibraryClient.privateCatalog {
-      SaizenKeychain.delete(account: ModuleLibraryClient.privateCatalogAccount)
-    }
     resolve(call, [
       "catalogs": urls.map { ["url": $0.absoluteString] as [String: Any] }
     ])

@@ -1,4 +1,4 @@
-# Saizen · v1.5.2
+# Saizen · v1.5.3
 
 Personal iOS anime client: **Next.js + Capacitor 7 + Swift**. Live Watch resolves installable CDN stream modules to **HLS/MP4** and plays them in a custom native **AVPlayer**. Libtorrent remains available for optional offline work — it is no longer the primary Watch path.
 
@@ -123,7 +123,7 @@ Apple’s paid program is required for **App Store**, TestFlight, and long-lived
 ```bash
 pnpm sync:ios                 # rebuild web + sync Swift
 # Build/Run once on a device from Xcode (prefer Release when possible)
-pnpm package:ipa              # secret preflight → packs dist/Saizen-v1.5.2.ipa
+pnpm package:ipa              # secret preflight → packs dist/Saizen-v1.5.3.ipa
 ```
 
 ### IPA security warning (read before uploading a Release)
@@ -148,7 +148,7 @@ Your device build lives under DerivedData, e.g.:
 
 `~/Library/Developer/Xcode/DerivedData/App-…/Build/Products/Debug-iphoneos/App.app`
 
-There is **no `.ipa` until you package one** — Run in Xcode only produces `.app`. Upload `dist/Saizen-v1.5.2.ipa` as a GitHub Release asset; install with Sideloadly/AltStore (free Apple ID, ~7-day cert).
+There is **no `.ipa` until you package one** — Run in Xcode only produces `.app`. Upload `dist/Saizen-v1.5.3.ipa` as a GitHub Release asset; install with Sideloadly/AltStore (free Apple ID, ~7-day cert).
 
 Expect: no App Store listing, 7-day cert renewals on free IDs, and each installer must trust the certificate on their device.
 
