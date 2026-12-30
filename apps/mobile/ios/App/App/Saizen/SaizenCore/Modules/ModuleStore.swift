@@ -61,6 +61,7 @@ public enum ModuleStoreError: Error, LocalizedError {
   case emptyName
   case persistFailed
   case catalogUrlNotScript
+  case privateCatalogAccess
 
   public var errorDescription: String? {
     switch self {
@@ -78,6 +79,8 @@ public enum ModuleStoreError: Error, LocalizedError {
       return "Failed to persist module library"
     case .catalogUrlNotScript:
       return "That URL is a module catalog (index.json), not a script. Add it under Extra catalog URL, turn on Show NSFW, then Install Hstream from Browse."
+    case .privateCatalogAccess:
+      return "Add the private catalog again in Adult → Modules and check GitHub read access."
     }
   }
 }
@@ -374,14 +377,7 @@ public final class ModuleStore: @unchecked Sendable {
     if path.hasSuffix(".json") || path.hasSuffix("/index.json") {
       throw ModuleStoreError.catalogUrlNotScript
     }
-    let config = URLSessionConfiguration.ephemeral
-    let session = URLSession(configuration: config)
-    defer { session.invalidateAndCancel() }
-    let (data, resp) = try await session.data(from: url)
-    guard let http = resp as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
-    guard (200..<300).contains(http.statusCode) else {
-      throw ModuleStoreError.downloadFailed(http.statusCode)
-    }
+    let data = try await ModuleLibraryClient.data(for: url)
     if let text = String(data: data.prefix(256), encoding: .utf8)?
       .trimmingCharacters(in: .whitespacesAndNewlines),
       (text.hasPrefix("[") || text.hasPrefix("{")),

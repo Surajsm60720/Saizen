@@ -4,6 +4,54 @@ public enum ModuleLibraryClient {
   public static let catalogURL = URL(string: "https://library.cufiy.net/api/modules.json")!
 
   private static let extraCatalogsKey = "saizen.modules.extraCatalogUrls"
+  static let privateCatalog = URL(string: "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/index.json")!
+  static let privateCatalogAccount = "saizen-modules.contents"
+
+  // Only the five known files can use this credential. Catalog entries and
+  // module scripts cannot choose the destination of an authenticated request.
+  static func privateEndpoint(for url: URL) -> URL? {
+    let file = url.lastPathComponent
+    guard ["index.json", "hstream.js", "haho.js", "hentaimama.js", "hentaihaven.js"].contains(file),
+          url == privateCatalog.deletingLastPathComponent().appendingPathComponent(file) else { return nil }
+    return URL(string: "https://api.github.com/repos/Surajsm60720/saizen-modules/contents/\(file)?ref=main")
+  }
+
+  private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+      completionHandler(nil)
+    }
+  }
+
+  static func data(for url: URL, token: String? = nil, timeout: TimeInterval = 60) async throws -> Data {
+    var request = URLRequest(url: url, timeoutInterval: timeout)
+    let endpoint = privateEndpoint(for: url)
+    if let endpoint {
+      #if os(iOS)
+      let credential = token ?? SaizenKeychain.get(account: privateCatalogAccount)
+      #else
+      let credential = token
+      #endif
+      guard let credential, !credential.isEmpty, !credential.contains(where: \.isWhitespace) else {
+        throw ModuleStoreError.privateCatalogAccess
+      }
+      request = URLRequest(url: endpoint, timeoutInterval: 15)
+      request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+      request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+    }
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let (data, response) = try await session.data(for: request, delegate: endpoint == nil ? nil : NoRedirects())
+    guard let http = response as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
+    guard (200..<300).contains(http.statusCode) else {
+      if endpoint != nil, [401, 403, 404].contains(http.statusCode) {
+        throw ModuleStoreError.privateCatalogAccess
+      }
+      throw ModuleStoreError.downloadFailed(http.statusCode)
+    }
+    return data
+  }
 
   /// User-added HTTPS catalog index URLs (e.g. personal NSFW `index.json`).
   public static func extraCatalogURLs() -> [URL] {
@@ -82,11 +130,8 @@ public enum ModuleLibraryClient {
     return merge(catalogs)
   }
 
-  public static func fetchCatalog(from url: URL) async throws -> [ModuleCatalogEntry] {
-    let (data, resp) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 8))
-    guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw ModuleFetchError.badResponse
-    }
+  public static func fetchCatalog(from url: URL, token: String? = nil) async throws -> [ModuleCatalogEntry] {
+    let data = try await data(for: url, token: token, timeout: 8)
     return try JSONDecoder().decode([ModuleCatalogEntry].self, from: data)
   }
 

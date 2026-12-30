@@ -11,6 +11,7 @@ import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 import { isAdultModeOn, subscribeAdultMode } from '@/lib/privacy/adult'
 import { getWatchSettings } from '@/lib/watch/settings'
+import { chooseSource } from '@/lib/watch/playback'
 import { isIncognitoMode } from '@/lib/privacy/incognito'
 import { toast } from 'sonner'
 
@@ -116,7 +117,7 @@ function AdultTitleInner() {
         allowNsfw: true
       })
       const list = Array.isArray(candidates) ? candidates : []
-      const pick: StreamCandidate | undefined = list[0]
+      const pick = chooseSource(list, new Set(), watch.lowData)
       if (!pick?.url) {
         toast.error('No stream candidates')
         return
@@ -125,8 +126,14 @@ function AdultTitleInner() {
         url: pick.url,
         headers: pick.headers,
         title: `${title} · ${episodeLabel(ep, index)}`,
+        episode: episodeNumber(ep, index),
+        isIncognito: true,
         subtitle: pick.subtitle,
-        playerHint: pick.kind === 'hls' ? 'vlc' : 'avplayer',
+        playerHint: 'avplayer',
+        lowData: watch.lowData,
+        bufferAhead: watch.bufferAhead,
+        resolution: pick.quality,
+        sourceLabel: pick.title || moduleId,
         autoSkipOpEd: watch.autoSkipOpEd,
         gestureSeekEnabled: watch.gestureSeekEnabled,
         doubleTapSeekSec: watch.doubleTapSeekSec,

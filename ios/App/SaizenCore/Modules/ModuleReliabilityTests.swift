@@ -29,6 +29,20 @@ enum ModuleReliabilityTests {
     let merged = ModuleLibraryClient.merge([[], [custom], [custom]])
     precondition(merged.first?.id == "extra" && merged.filter { $0.id == "extra" }.count == 1)
     precondition(ModuleLibraryClient.merge([]).count >= 3)
+    let catalog = ModuleLibraryClient.privateCatalog
+    for file in ["index.json", "hstream.js", "haho.js", "hentaimama.js", "hentaihaven.js"] {
+      let url = catalog.deletingLastPathComponent().appendingPathComponent(file)
+      let endpoint = ModuleLibraryClient.privateEndpoint(for: url)
+      precondition(endpoint?.host == "api.github.com")
+      precondition(endpoint?.path == "/repos/Surajsm60720/saizen-modules/contents/\(file)")
+    }
+    for url in [
+      "https://raw.githubusercontent.com/another/saizen-modules/main/hstream.js",
+      "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/other.js",
+      "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/hstream.js?ref=other"
+    ] {
+      precondition(ModuleLibraryClient.privateEndpoint(for: URL(string: url)!) == nil)
+    }
     let name = "saizen.test." + UUID().uuidString
     let defaults = UserDefaults(suiteName: name)!
     defer { defaults.removePersistentDomain(forName: name) }

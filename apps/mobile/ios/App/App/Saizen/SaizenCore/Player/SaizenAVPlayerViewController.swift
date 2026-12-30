@@ -31,6 +31,8 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private var lastNetworkSample = -1.0
   private var bufferAhead = false
   private var triedFallback = false
+  private var retriedTimeout = false
+  private var requestedBufferedPlayback = false
   private var fallbackPosition: Double?
   private var bufferedSeconds = 0
   private let speedButton = UIButton(type: .system)
@@ -51,6 +53,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
   private var rateObserver: NSKeyValueObservation?
   private var timeControlObserver: NSKeyValueObservation?
   private var itemStatusObserver: NSKeyValueObservation?
+  private var startupBufferObserver: NSKeyValueObservation?
 
   private var didNotify = false
   private var hasAppeared = false
@@ -558,6 +561,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     }
 
     if let item = player.currentItem {
+      startupBufferObserver = item.observe(\.loadedTimeRanges, options: [.new]) { [weak self] item, _ in
+        DispatchQueue.main.async { self?.startWhenBuffered(item) }
+      }
       itemStatusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
         guard let self else { return }
         switch item.status {
@@ -575,11 +581,12 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
             self.seek(to: resume)
             return
           }
-          if self.wantsPlayback, !self.userPaused {
+          if self.wantsPlayback, !self.userPaused, !self.requestedBufferedPlayback {
             self.player.play()
+            self.startWhenBuffered(item)
           }
         case .failed:
-          DispatchQueue.main.async { self.offerRecovery() }
+          DispatchQueue.main.async { self.recoverFailure(item) }
         default:
           break
         }
@@ -597,7 +604,6 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     rateObserver = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
       guard let self else { return }
       if player.rate > 0 {
-        self.hasStartedPlaying = true
         self.userPaused = false
         self.wantsPlayback = true
         self.updatePlayPauseButton(playing: true)
@@ -621,6 +627,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
       }
       switch player.timeControlStatus {
       case .playing:
+        self.requestedBufferedPlayback = false
         self.bufferingLabel.isHidden = true
         self.hasStartedPlaying = true
         self.userPaused = false
@@ -629,6 +636,7 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
         self.scheduleHideChrome()
       case .waitingToPlayAtSpecifiedRate:
         self.bufferingLabel.isHidden = false
+        if let item = player.currentItem { self.startWhenBuffered(item) }
         if self.hasStartedPlaying, self.qualityMode == .low {
           player.currentItem?.preferredPeakBitRate = 180_000
           player.currentItem?.preferredMaximumResolution = CGSize(width: 426, height: 240)
@@ -747,6 +755,35 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     }
   }
 
+  private func startWhenBuffered(_ item: AVPlayerItem) {
+    guard player.currentItem === item, item.status != .failed,
+          player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+          !requestedBufferedPlayback, !isSeeking, !userPaused, wantsPlayback,
+          fallbackPosition == nil, didResume || playbackContext.options.resumeSec == 0,
+          !bufferAhead, qualityMode != .best, !didNotify, !audioInterrupted,
+          let asset = item.asset as? AVURLAsset, !asset.url.isFileURL,
+          let range = item.loadedTimeRanges.first(where: { $0.timeRangeValue.containsTime(player.currentTime()) }) else { return }
+    let position = player.currentTime().seconds
+    let minimumLead = position > 0 ? 3.0 : 1.5
+    guard range.timeRangeValue.end.seconds - position >= minimumLead else { return }
+    requestedBufferedPlayback = true
+    player.playImmediately(atRate: rates[rateIndex])
+  }
+
+  private func recoverFailure(_ item: AVPlayerItem) {
+    guard player.currentItem === item, !didNotify else { return }
+    let error = item.error as NSError?
+    guard !retriedTimeout, wantsPlayback, !userPaused, !audioInterrupted,
+          error?.domain == NSURLErrorDomain, error?.code == NSURLErrorTimedOut,
+          let asset = item.asset as? AVURLAsset, !asset.url.isFileURL else {
+      offerRecovery()
+      return
+    }
+    retriedTimeout = true
+    let position = player.currentTime().seconds
+    replaceStream(url: asset.url, position: position.isFinite && position > 0 ? position : nil)
+  }
+
   @MainActor
   private func recoverVariant() async {
     guard let item = player.currentItem, let asset = item.asset as? AVURLAsset,
@@ -763,7 +800,14 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     let position = player.currentTime().seconds
     guard position.isFinite, position > 0 else { return }
     NSLog("[Saizen] Trying a lower bitrate at %.1f seconds", position)
+    replaceStream(url: url, position: position)
+  }
+
+  private func replaceStream(url: URL, position: Double?) {
     fallbackPosition = position
+    requestedBufferedPlayback = false
+    lastNetworkSample = -1
+    networkPolicy = PlaybackNetworkPolicy()
     let replacement = AVPlayerItem(asset: AVURLAsset(
       url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": subtitleHeaders]
     ))
@@ -771,6 +815,9 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     stallCheck = nil
     player.replaceCurrentItem(with: replacement)
     configureBuffer()
+    replacement.preferredPeakBitRate = networkPolicy.limit(
+      mode: qualityMode, observed: 0, buffer: 0, playing: false
+    )
     installLegibleOutput()
     installObservers()
     player.play()
@@ -1149,6 +1196,8 @@ final class SaizenAVPlayerViewController: UIViewController, AVPlayerItemLegibleO
     timeControlObserver = nil
     itemStatusObserver?.invalidate()
     itemStatusObserver = nil
+    startupBufferObserver?.invalidate()
+    startupBufferObserver = nil
     if let item = player.currentItem, let legibleOutput {
       item.remove(legibleOutput)
     }

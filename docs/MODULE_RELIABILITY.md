@@ -23,6 +23,12 @@ All ten had at least one ready source in that run. This measures startup only. F
 
 AniZone listed only 24 of 25 episodes for Kaze no Youjinbou. AnimeGG listed nine entries for Nekojiru against AniList’s 27. Different packaging may account for some gaps. Verify episode numbering manually before saving a series.
 
+## Private adult catalog
+
+In Adult → Modules → Browse → Extra catalog URL, select **Connect private GitHub catalog**. Enter a fine-grained GitHub token with read-only Contents access to `saizen-modules` in the native prompt. The app checks the catalog before saving the token in the device Keychain. Reconnect to replace an expired token. Removing the catalog clears its credential.
+
+The catalog and four scripts use GitHub's Contents API. The credential is scoped to these five requests and redirects are refused. Module scripts and the web bridge receive no GitHub credential.
+
 ## Additional modules
 
 Eleven additional scripts were tried against the ten queries. The initial screen inspected first matches, discarded wrong shows and checked candidate video with FFmpeg. The main table uses the stricter resolver.

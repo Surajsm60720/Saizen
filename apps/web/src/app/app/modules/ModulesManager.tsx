@@ -515,9 +515,9 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   }
 
 
-  async function addExtraCatalog() {
+  async function addExtraCatalog(catalogUrl = extraCatalogUrl) {
     if (!native.addExtraModuleCatalog) return
-    const url = extraCatalogUrl.trim()
+    const url = catalogUrl.trim()
     if (!url.toLowerCase().startsWith('https://')) {
       setError('Catalog URL must be https://')
       return
@@ -853,9 +853,18 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
               <div className="mt-2 flex flex-col gap-2 pb-1">
                 <p className="text-xs text-muted-foreground">
                   {showNsfw
-                    ? 'Enter an HTTPS index.json URL to add the catalog and install its adult sources.'
+                    ? 'Connect the private GitHub catalog or enter another HTTPS catalog URL.'
                     : 'Enter an HTTPS index.json URL to add its sources to Browse.'}
                 </p>
+                {showNsfw && (
+                  <Button
+                    variant="outline"
+                    disabled={!isApp || busyId === 'extra-catalog'}
+                    onClick={() => void addExtraCatalog('https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/index.json')}
+                  >
+                    Connect private GitHub catalog
+                  </Button>
+                )}
                 <Input
                   className="min-h-10"
                   placeholder="https://…/index.json"

@@ -1,5 +1,5 @@
 /** App marketing version — keep in sync with iOS MARKETING_VERSION. */
-export const APP_VERSION = '1.5.1'
+export const APP_VERSION = '1.5.2'
 export const APP_VERSION_LABEL = `v${APP_VERSION}`
 
 export type ChangelogEntry = {
@@ -10,6 +10,17 @@ export type ChangelogEntry = {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.5.2',
+    date: '2026-12-30',
+    title: 'Faster playback on slow connections',
+    highlights: [
+      'Start watching with a smaller buffer and resume sooner after a stall.',
+      'Retry a timed-out stream once at your last position.',
+      'Use Low data and Buffer ahead for adult playback.',
+      'Connect the private GitHub catalog in Adult → Modules with a read-only token.'
+    ]
+  },
   {
     version: '1.5.1',
     date: '2026-12-29',
