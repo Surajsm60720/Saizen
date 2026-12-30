@@ -315,45 +315,44 @@ public final class ModuleStore: @unchecked Sendable {
     let url = ModuleLibraryClient.publicURL(for: try Self.requireHttpsURL(scriptUrlString))
     let data = try await Self.downloadScript(from: url)
 
-    ensureLayout()
-    let fileName = Self.safeFileName(id) + ".js"
-    let fileURL = Self.modulesDir.appendingPathComponent(fileName)
-    try data.write(to: fileURL, options: .atomic)
-    NSLog(
-      "[Saizen] ModuleStore installed module=%@ bytes=%d path=%@ nsfw=%@",
-      id,
-      data.count,
-      fileURL.path,
-      nsfw ? "1" : "0"
-    )
-
-    lock.lock()
-    defer { lock.unlock() }
-
-    if let idx = modules.firstIndex(where: { $0.id == id }) {
-      modules[idx].name = name
-      modules[idx].scriptUrl = url.absoluteString
-      modules[idx].baseUrl = baseUrl
-      modules[idx].scriptPath = fileName
-      modules[idx].enabled = true
-      modules[idx].nsfw = nsfw
-    } else {
-      let order = modules.map(\.order).max().map { $0 + 1 } ?? 0
-      modules.append(
-        InstalledModule(
-          id: id,
-          name: name,
-          scriptUrl: url.absoluteString,
-          baseUrl: baseUrl,
-          enabled: true,
-          order: order,
-          lastSuccessAt: nil,
-          scriptPath: fileName,
-          nsfw: nsfw
-        )
+    try lock.withLock {
+      ensureLayout()
+      let fileName = Self.safeFileName(id) + ".js"
+      let fileURL = Self.modulesDir.appendingPathComponent(fileName)
+      try data.write(to: fileURL, options: .atomic)
+      NSLog(
+        "[Saizen] ModuleStore installed module=%@ bytes=%d path=%@ nsfw=%@",
+        id,
+        data.count,
+        fileURL.path,
+        nsfw ? "1" : "0"
       )
+
+      if let idx = modules.firstIndex(where: { $0.id == id }) {
+        modules[idx].name = name
+        modules[idx].scriptUrl = url.absoluteString
+        modules[idx].baseUrl = baseUrl
+        modules[idx].scriptPath = fileName
+        modules[idx].enabled = true
+        modules[idx].nsfw = nsfw
+      } else {
+        let order = modules.map(\.order).max().map { $0 + 1 } ?? 0
+        modules.append(
+          InstalledModule(
+            id: id,
+            name: name,
+            scriptUrl: url.absoluteString,
+            baseUrl: baseUrl,
+            enabled: true,
+            order: order,
+            lastSuccessAt: nil,
+            scriptPath: fileName,
+            nsfw: nsfw
+          )
+        )
+      }
+      try persistLocked()
     }
-    try persistLocked()
   }
 
   private static func requireHttpsURL(_ value: String) throws -> URL {

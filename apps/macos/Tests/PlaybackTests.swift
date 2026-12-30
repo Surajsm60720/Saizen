@@ -1,0 +1,163 @@
+import AVFoundation
+import XCTest
+@testable import Saizen
+
+final class PlaybackTests: XCTestCase {
+    func testOnlyDirectVideoSources() throws {
+        let urls = ["magnet:?xt=urn:btih:sample", "https://example.org/video.torrent", "http://example.org/video.mp4"]
+        let streams = try urls.map { StreamCandidate(url: try XCTUnwrap(URL(string: $0)), moduleId: "sample", kind: .other) }
+        XCTAssertNil(StreamCandidate.preferred(streams, quality: "1080p"))
+        let direct = StreamCandidate(url: try XCTUnwrap(URL(string: "https://example.org/stream?key=sample")),
+                                     moduleId: "sample", kind: .other)
+        XCTAssertTrue(direct.isDirectVideo)
+    }
+    @MainActor
+    func testLocalPlaybackResumeAndStop() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let anime = try JSONDecoder().decode(Anime.self, from: Data("""
+        {"id":10,"title":{"romaji":"Sample"},"coverImage":{},"genres":[],"synonyms":[],"episodes":2}
+        """.utf8))
+        let history = History(defaults: defaults)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample-test", withExtension: "mp4"))
+        let source = StreamCandidate(url: url, moduleId: "sample", kind: .mp4)
+        let first = Playback(anime: anime, episode: 1, history: history)
+        defer { first.stop() }
+        first.player.isMuted = true
+        first.play(source)
+        try await waitUntil { first.player.currentTime().seconds > 0.5 }
+        first.player.pause()
+        first.stop()
+        XCTAssertNil(first.player.currentItem)
+        let saved = try XCTUnwrap(History(defaults: defaults).checkpoint(for: anime))
+        XCTAssertGreaterThan(saved.position, 0.5)
+        let second = Playback(anime: anime, episode: 1, history: History(defaults: defaults))
+        defer { second.stop() }
+        second.player.isMuted = true
+        second.play(source)
+        try await waitUntil { second.player.currentTime().seconds >= saved.position }
+        XCTAssertEqual(second.player.currentTime().seconds, saved.position, accuracy: 0.5)
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    @MainActor
+    func testDownloadQueueAndOfflinePlayback() async throws {
+        try XCTSkipUnless(Bundle.main.bundleIdentifier == "app.saizen.mac.tests")
+        let value = ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"] ?? ""
+        try XCTSkipIf(value.isEmpty, "No loopback fixture configured")
+        let port = try XCTUnwrap(UInt16(value))
+        XCTAssertGreaterThan(port, 0)
+        let queue = DownloadCoordinator.shared
+        let original = queue.currentSettings().wifiOnly
+        queue.updateSettings(["wifiOnly": false])
+        defer { queue.updateSettings(["wifiOnly": original]) }
+        let options: [String: Any] = [
+            "source": "http://127.0.0.1:\(port)/pause", "seriesTitle": "Queue fixture",
+            "mediaId": 987654, "episode": 1, "kind": "http"
+        ]
+        let id = try queue.enqueue(options: options)
+        defer {
+            if queue.records().first(where: { $0.id == id })?.status == "completed" {
+                queue.deleteLibrary(ids: [id])
+            } else {
+                queue.cancel(id: id)
+            }
+        }
+        func record() -> SaizenDownloadRecord? { queue.records().first { $0.id == id } }
+        XCTAssertThrowsError(try queue.enqueue(options: options))
+        try await waitUntil(timeout: 30) { (record()?.downloaded ?? 0) > 0 }
+        XCTAssertEqual(record()?.status, "downloading")
+        queue.pause(id: id)
+        XCTAssertEqual(record()?.status, "paused")
+        try await Task.sleep(for: .milliseconds(100))
+        queue.resume(id: id)
+        try await waitUntil(timeout: 30) { ["completed", "failed"].contains(record()?.status ?? "") }
+        let job = try XCTUnwrap(record())
+        XCTAssertEqual(job.status, "completed", job.error ?? "")
+        queue.clearCache()
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample-test", withExtension: "mp4"))
+        var file: URL?
+        try queue.playLibraryItem(id: id) { url, _, _ in file = url }
+        let saved = try XCTUnwrap(file)
+        XCTAssertTrue(saved.isFileURL)
+        XCTAssertEqual(try Data(contentsOf: saved), try Data(contentsOf: sample))
+        let session = Playback(anime: Anime.saved(job), episode: 1, history: History(defaults: nil))
+        defer { session.stop() }
+        session.player.isMuted = true
+        session.play(StreamCandidate(url: saved, moduleId: "Saved", kind: .mp4))
+        try await waitUntil { session.player.currentTime().seconds > 0.5 }
+    }
+
+    func testSidecarTiming() throws {
+        let cues = SaizenCaptionPolicy.parseWebVTT("WEBVTT\n\n00:01.250 --> 00:03.500\n<i>First line</i>\nSecond line")
+        let cue = try XCTUnwrap(cues.first)
+        XCTAssertEqual(cue.start, 1.25)
+        XCTAssertEqual(cue.end, 3.5)
+        XCTAssertEqual(cue.text, "First line\nSecond line")
+    }
+
+    @MainActor
+    func testFailedSourceAndSwitchPreservePosition() async throws {
+        let anime = try JSONDecoder().decode(Anime.self, from: Data("""
+        {"id":42,"title":{"romaji":"Sample"},"coverImage":{},"genres":[],"synonyms":[],"episodes":12}
+        """.utf8))
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample-test", withExtension: "mp4"))
+        let broken = StreamCandidate(url: url.appendingPathExtension("missing"), moduleId: "broken", kind: .mp4)
+        let first = StreamCandidate(url: url, moduleId: "first", kind: .mp4)
+        let second = StreamCandidate(url: url, moduleId: "second", kind: .mp4)
+        let session = Playback(anime: anime, episode: 1, history: History(defaults: nil))
+        defer { session.stop() }
+        session.player.isMuted = true
+        session.play(broken, alternatives: [broken, first, second])
+        try await waitUntil { session.current == first && session.player.currentTime().seconds > 0.6 }
+        session.player.pause()
+        let position = session.player.currentTime().seconds
+        session.play(second)
+        try await waitUntil { session.player.currentTime().seconds >= position }
+        XCTAssertEqual(session.player.currentTime().seconds, position, accuracy: 0.5)
+        XCTAssertNil(session.error)
+    }
+}
+
+extension PlaybackTests {
+    @MainActor
+    func testCancelledLookupDoesNotStartPlayback() async throws {
+        let anime = try JSONDecoder().decode(Anime.self, from: Data("""
+        {"id":12,"title":{"romaji":"Sample"},"coverImage":{},"genres":[],"synonyms":[],"episodes":1}
+        """.utf8))
+        let session = Playback(anime: anime, episode: 1, history: History(defaults: nil))
+        session.start()
+        session.stop()
+        await Task.yield()
+        XCTAssertNil(session.player.currentItem)
+        XCTAssertNil(session.error)
+    }
+
+    func testModuleContract() async throws {
+        let module = try ModuleResolveSession(moduleId: "fixture", scriptSource: """
+        function searchResults(query) { return [{ title: query, url: "https://example.org/title" }] }
+        function extractEpisodes(url) { return [{ number: 1, url: url + "/1" }] }
+        function extractStreamUrl(url) {
+          return { streams: [{ url: url + ".m3u8", headers: { Referer: "https://example.org" } }] }
+        }
+        """, baseURL: nil)
+        defer { module.teardown() }
+        let matches = try await module.searchResults("Sample")
+        let title = try XCTUnwrap(matches.first?["url"] as? String)
+        let episodes = try await module.extractEpisodes(title)
+        let url = try XCTUnwrap(episodes.first?["url"] as? String)
+        let streams = try await module.extractStreamUrl(url)
+        let stream = try XCTUnwrap(streams.first)
+        XCTAssertEqual(stream.kind, .hls)
+        XCTAssertEqual(stream.headers["Referer"], "https://example.org")
+    }
+}

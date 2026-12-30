@@ -84,6 +84,7 @@ public enum SaizenStorage {
   }
 }
 
+#if canImport(UIKit)
 /// Shared playback session so player dismiss can stop torrents + free disk.
 public enum SaizenPlayback {
   public static let engine = HybridTorrentEngine()
@@ -630,3 +631,4 @@ public final class HybridTorrentEngine: TorrentEngine {
     libtorrent.applyStoredTransferLimits()
   }
 }
+#endif

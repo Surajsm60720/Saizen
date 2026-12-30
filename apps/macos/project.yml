@@ -1,0 +1,107 @@
+name: Saizen
+options:
+  deploymentTarget:
+    macOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: targeted
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: 2
+targets:
+  Saizen:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - Resources
+      - path: ../../assets/app-icon/saizen-icon-dark.png
+        buildPhase: resources
+      - path: ../../ios/App/SaizenCore/Modules
+        excludes:
+          - ModuleDay0Spike.swift
+          - "*Tests.swift"
+      - ../../ios/App/SaizenCore/Downloads
+      - ../../ios/App/SaizenCore/Sync
+      - ../../ios/App/SaizenCore/Torrent/TorrentEngine.swift
+      - ../../ios/App/SaizenCore/Auth/SaizenKeychain.swift
+      - ../../ios/App/SaizenCore/Auth/AnilistCallback.swift
+      - ../../ios/App/SaizenCore/Player/SaizenNetworkPolicy.swift
+      - ../../ios/App/SaizenCore/Player/SaizenCaptionPolicy.swift
+      - ../../ios/App/SaizenCore/Player/SaizenMediaTrackPicker.swift
+    entitlements:
+      path: Saizen.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+    info:
+      path: Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: app.saizen.mac.oauth
+            CFBundleURLSchemes: [saizen]
+        AniListClientID: $(SAIZEN_ANILIST_ID)
+        MALClientID: $(SAIZEN_MAL_ID)
+        CFBundleIconFile: saizen-icon-dark.png
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.entertainment
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.saizen.mac$(SAIZEN_BUNDLE_SUFFIX)
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        ENABLE_USER_SELECTED_FILES: readwrite
+        ENABLE_HARDENED_RUNTIME: YES
+      configs:
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+  SaizenTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - path: ../../apps/mobile/ios/App/App/Resources/sample-test.mp4
+        buildPhase: resources
+    dependencies:
+      - target: Saizen
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.saizen.mac.tests
+  SaizenUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Saizen
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.saizen.mac.uitests
+        TEST_TARGET_NAME: Saizen
+schemes:
+  SaizenUI:
+    build:
+      targets:
+        Saizen: all
+        SaizenUITests: [test]
+    test:
+      targets:
+        - SaizenUITests
+  Saizen:
+    build:
+      targets:
+        Saizen: all
+    test:
+      environmentVariables:
+        SAIZEN_LIVE_CHECKS: $(SAIZEN_LIVE_CHECKS)
+        SAIZEN_TEST_PORT: $(SAIZEN_TEST_PORT)
+      targets:
+        - SaizenTests

@@ -146,3 +146,52 @@ public enum SaizenCaptionPolicy {
     return tokens
   }
 }
+
+extension SaizenCaptionPolicy {
+  /// Minimal WebVTT cue parser (timestamps + text; ignores NOTE/STYLE/regions).
+  static func parseWebVTT(_ raw: String) -> [(start: Double, end: Double, text: String)] {
+    var cues: [(start: Double, end: Double, text: String)] = []
+    let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    let blocks = normalized.components(separatedBy: "\n\n")
+    let arrow = "-->"
+    for block in blocks {
+      let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+      guard let timingLine = lines.first(where: { $0.contains(arrow) }) else { continue }
+      let parts = timingLine.components(separatedBy: arrow)
+      guard parts.count >= 2,
+            let start = parseVTTTimestamp(parts[0].trimmingCharacters(in: .whitespaces)),
+            let end = parseVTTTimestamp(
+              parts[1].split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
+            )
+      else { continue }
+      let textLines = lines
+        .drop(while: { !$0.contains(arrow) })
+        .dropFirst()
+        .map { $0.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression) }
+        .filter { !$0.isEmpty }
+      let text = textLines.joined(separator: "\n")
+      guard !text.isEmpty else { continue }
+      cues.append((start, end, text))
+    }
+    return cues
+  }
+
+  private static func parseVTTTimestamp(_ raw: String) -> Double? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let bits = trimmed.split(separator: ":").map(String.init)
+    guard bits.count == 2 || bits.count == 3 else { return nil }
+    let hours = bits.count == 3 ? Double(bits[0]) ?? 0 : 0
+    let minutes = Double(bits[bits.count == 3 ? 1 : 0]) ?? 0
+    let secParts = bits[bits.count == 3 ? 2 : 1].replacingOccurrences(of: ",", with: ".").split(separator: ".")
+    let seconds = Double(secParts.first.map(String.init) ?? "0") ?? 0
+    let frac: Double
+    if secParts.count > 1 {
+      let fracStr = String(secParts[1].prefix(3))
+      let padded = fracStr.padding(toLength: 3, withPad: "0", startingAt: 0)
+      frac = (Double(padded) ?? 0) / 1000
+    } else {
+      frac = 0
+    }
+    return hours * 3600 + minutes * 60 + seconds + frac
+  }
+}

@@ -4,7 +4,9 @@ import Foundation
 import Network
 import UniformTypeIdentifiers
 import UserNotifications
+#if canImport(UIKit)
 import UIKit
+#endif
 
 public struct SaizenDownloadSettings: Codable {
   public var maxParallelDownloads: Int
@@ -67,12 +69,14 @@ private struct SaizenDownloadManifest: Codable {
   var folderDisplayPath: String?
 }
 
-public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AVAssetDownloadDelegate, UIDocumentPickerDelegate {
+public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AVAssetDownloadDelegate {
   public static let shared = DownloadCoordinator()
 
   private let lock = NSLock()
   private var manifest: SaizenDownloadManifest
+  #if canImport(UIKit)
   private var engines: [String: LibtorrentEngine] = [:]
+  #endif
   private var httpTasks: [Int: String] = [:]
   private var httpTaskByJobId: [String: URLSessionDownloadTask] = [:]
   private var hlsTasks: [Int: String] = [:]
@@ -87,10 +91,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   private var bgSession: URLSession!
   private var assetSession: AVAssetDownloadURLSession!
   private var bgCompletions: [String: () -> Void] = [:]
+  #if canImport(UIKit)
   private var audioPlayer: AVAudioPlayer?
   private var libraryServer: HTTPRangeServer?
   private var libraryStore: PieceStore?
   private var folderPickContinuation: CheckedContinuation<URL, Error>?
+  #endif
   private var lastNotifAt = Date.distantPast
   private var lastNotifBody = ""
   private var lastEmitAt = Date.distantPast
@@ -106,12 +112,21 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     loadManifest()
     restoreBookmark()
     sweepOrphanWorkDirs()
-    let cfg = URLSessionConfiguration.background(withIdentifier: "app.saizen.downloads")
+    #if os(macOS)
+    let prefix = Bundle.main.bundleIdentifier ?? "app.saizen.mac"
+    // macOS can defer background HTTP tasks before the first request. Keep
+    // direct transfers in the app and restore unfinished jobs from the manifest.
+    let cfg = URLSessionConfiguration.default
+    cfg.urlCache = nil
+    #else
+    let prefix = "app.saizen"
+    let cfg = URLSessionConfiguration.background(withIdentifier: prefix + ".downloads")
     cfg.sessionSendsLaunchEvents = true
     cfg.isDiscretionary = false
+    #endif
     cfg.allowsCellularAccess = !manifest.settings.wifiOnly
     bgSession = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
-    let assetCfg = URLSessionConfiguration.background(withIdentifier: "app.saizen.hls-downloads")
+    let assetCfg = URLSessionConfiguration.background(withIdentifier: prefix + ".hls-downloads")
     assetCfg.sessionSendsLaunchEvents = true
     assetCfg.isDiscretionary = false
     assetCfg.allowsCellularAccess = !manifest.settings.wifiOnly
@@ -183,17 +198,21 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       manifest.settings.maxConns = min(300, max(20, Int(n.rounded())))
     }
     let wifiOnly = manifest.settings.wifiOnly
+  #if canImport(UIKit)
     let speed = manifest.settings.torrentSpeed
     let conns = manifest.settings.maxConns
     let running = Array(engines.values)
+  #endif
     lock.unlock()
     bgSession.configuration.allowsCellularAccess = !wifiOnly
     assetSession.configuration.allowsCellularAccess = !wifiOnly
     persist()
+  #if canImport(UIKit)
     for engine in running {
       engine.applyTransferLimits(downloadMbps: speed, maxConns: conns)
     }
     SaizenPlayback.engine.applyTransferLimits()
+  #endif
     pumpQueue()
   }
 
@@ -202,6 +221,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     return manifest.folderDisplayPath ?? SaizenStorage.defaultDownloadsDir.path
   }
 
+  #if canImport(UIKit)
   public func pickFolder(from presenter: UIViewController) async throws -> String {
     let url: URL = try await withCheckedThrowingContinuation { cont in
       DispatchQueue.main.async {
@@ -216,6 +236,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     return folderPath()
   }
 
+  #endif
   public func resetFolder() throws -> String {
     lock.lock()
     manifest.bookmark = nil
@@ -227,6 +248,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     return folderPath()
   }
 
+  #if canImport(UIKit)
   public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard let url = urls.first else {
       folderPickContinuation?.resume(throwing: NSError(
@@ -250,6 +272,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     folderPickContinuation = nil
   }
 
+  #else
+  public func chooseFolder(_ url: URL) throws {
+    guard records().isEmpty else { throw CocoaError(.fileWriteNoPermission) }
+    try setFolder(url)
+  }
+  #endif
   // MARK: - Queue
 
   public func enqueue(options: [String: Any]) throws -> String {
@@ -294,6 +322,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       headers: headers.isEmpty ? nil : headers
     )
     lock.lock()
+    #if os(macOS)
+    guard !manifest.jobs.contains(where: { $0.mediaId == mediaId && $0.episode == episode }) else {
+      lock.unlock()
+      throw NSError(domain: "SaizenDownloads", code: 8, userInfo: [NSLocalizedDescriptionKey: "Episode already saved or queued."])
+    }
+    #endif
     if record.autoSave == true {
       let duplicate = manifest.jobs.contains { $0.mediaId == mediaId && $0.episode == episode }
       guard confirmedWiFi, manifest.settings.wifiOnly, !duplicate, record.isAdult != true, record.isIncognito != true else {
@@ -310,11 +344,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     return id
   }
 
+  public func records() -> [SaizenDownloadRecord] {
+    lock.withLock { manifest.jobs }
+  }
+
   public func queueSnapshot() -> [[String: Any]] {
-    lock.lock()
-    let jobs = manifest.jobs
-    lock.unlock()
-    return jobs.map { $0.asDict() }
+    records().map { $0.asDict() }
   }
 
   public func librarySnapshot() -> [[String: Any]] {
@@ -381,8 +416,10 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     runningIds.remove(id)
     let cancelled = manifest.jobs.first { $0.id == id && $0.status != "completed" }
     manifest.jobs.removeAll { $0.id == id && $0.status != "completed" }
+    #if canImport(UIKit)
     let engine = engines[id]
     engines[id] = nil
+    #endif
     let httpTask = httpTaskByJobId[id]
     httpTaskByJobId[id] = nil
     if let httpTask {
@@ -399,7 +436,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     if let cancelled, cancelled.managedAssetPath != nil, let url = resolvedFileURL(for: cancelled) {
       try? FileManager.default.removeItem(at: url)
     }
+    #if canImport(UIKit)
     engine?.shutdownSession()
+    #endif
     clearSpeedSample(id: id)
     removeWorkDir(id: id)
     persist()
@@ -476,7 +515,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     lock.lock()
     let job = manifest.jobs.first { $0.id == id && $0.status == "completed" }
     lock.unlock()
-    guard let job, let fileURL = resolvedFileURL(for: job) else {
+    guard let job, let fileURL = resolvedFileURL(for: job), FileManager.default.fileExists(atPath: fileURL.path) else {
       throw NSError(domain: "SaizenDownloads", code: 4, userInfo: [NSLocalizedDescriptionKey: "Download not found"])
     }
     // Offline HLS asset (.movpkg) — play local file URL with AVPlayer (no Range server).
@@ -484,6 +523,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       spawn(fileURL, "avplayer", job)
       return
     }
+  #if canImport(UIKit)
     libraryServer?.stop()
     let store = try PieceStore.openComplete(url: fileURL)
     libraryStore = store
@@ -496,6 +536,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     }
     let hint = fileURL.pathExtension.lowercased() == "mp4" ? "avplayer" : "vlc"
     spawn(stream, hint, job)
+  #else
+    spawn(fileURL, "avplayer", job)
+  #endif
   }
 
   // MARK: - Internals
@@ -546,7 +589,11 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     case "hls":
       startHls(job)
     default:
+  #if canImport(UIKit)
       startTorrent(job)
+  #else
+      fail(id: job.id, message: "Choose an HTTP or HLS source.")
+  #endif
     }
   }
 
@@ -589,15 +636,8 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     }
     let asset = AVURLAsset(url: url, options: assetOptions.isEmpty ? nil : assetOptions)
     let title = job.sourceLabel ?? "\(job.seriesTitle) Ep \(job.episode)"
-    guard let task = assetSession.makeAssetDownloadTask(
-      asset: asset,
-      assetTitle: Self.sanitize(title),
-      assetArtworkData: nil,
-      options: nil
-    ) else {
-      fail(id: job.id, message: "HLS offline download is not available on this device")
-      return
-    }
+    let configuration = AVAssetDownloadConfiguration(asset: asset, title: Self.sanitize(title))
+    let task = assetSession.makeAssetDownloadTask(downloadConfiguration: configuration)
     lock.lock()
     hlsTasks[task.taskIdentifier] = job.id
     hlsTaskByJobId[job.id] = task
@@ -606,6 +646,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     task.resume()
   }
 
+  #if canImport(UIKit)
   private func startTorrent(_ job: SaizenDownloadRecord) {
     let engine = LibtorrentEngine()
     lock.lock()
@@ -643,6 +684,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     }
   }
 
+  #endif
   public func urlSession(
     _ session: URLSession,
     downloadTask: URLSessionDownloadTask,
@@ -840,14 +882,18 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       )
     }
     if FileManager.default.fileExists(atPath: dest.path) {
-      try FileManager.default.removeItem(at: dest)
+      dest = showDir.appendingPathComponent("\(job.id)-\(destName)").standardizedFileURL
     }
     lock.lock()
+    #if canImport(UIKit)
     let engine = engines[jobId]
     engines[jobId] = nil
+    #endif
     hlsTaskByJobId[jobId] = nil
     lock.unlock()
+    #if canImport(UIKit)
     engine?.shutdownSession()
+    #endif
 
     try FileManager.default.moveItem(at: src, to: dest)
     guard let rel = Self.relativePath(of: dest, under: root) else {
@@ -944,8 +990,10 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       manifest.jobs[idx].speed = 0
     }
     runningIds.remove(id)
+    #if canImport(UIKit)
     let engine = engines[id]
     engines[id] = nil
+    #endif
     let httpTask = httpTaskByJobId[id]
     httpTaskByJobId[id] = nil
     if let httpTask { httpTasks[httpTask.taskIdentifier] = nil }
@@ -958,7 +1006,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     if let failedPackage, let url = resolvedFileURL(for: failedPackage) {
       try? FileManager.default.removeItem(at: url)
     }
+    #if canImport(UIKit)
     engine?.shutdownSession()
+    #endif
     clearSpeedSample(id: id)
     removeWorkDir(id: id)
     persist()
@@ -971,12 +1021,16 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     lock.lock()
     runningIds.remove(id)
     cancelFlags.remove(id)
+    #if canImport(UIKit)
     let engine = engines[id]
     engines[id] = nil
+    #endif
     httpTaskByJobId[id] = nil
     hlsTaskByJobId[id] = nil
     lock.unlock()
+    #if canImport(UIKit)
     engine?.shutdownSession()
+    #endif
     clearSpeedSample(id: id)
     removeWorkDir(id: id)
     updateKeepAlive()
@@ -1006,6 +1060,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   /// Remove on-disk episodes not referenced by completed manifest rows (partial HLS / stale saves).
   private func purgeOrphanLibraryFiles() {
     lock.lock()
+    let customFolder = manifest.bookmark != nil || scopedRoot != nil
     let referenced = Set(
       manifest.jobs
         .filter { $0.status == "completed" }
@@ -1014,7 +1069,12 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     )
     lock.unlock()
 
-    let root = activeRoot()
+    Self.purgeOrphanLibraryFiles(in: activeRoot(), referenced: referenced, customFolder: customFolder)
+  }
+
+  static func purgeOrphanLibraryFiles(in root: URL, referenced: Set<String>, customFolder: Bool) {
+    // A selected directory may contain unrelated videos. Only sweep our own library.
+    guard !customFolder, root.standardizedFileURL == SaizenStorage.defaultDownloadsDir.standardizedFileURL else { return }
     guard let enumerator = FileManager.default.enumerator(
       at: root,
       includingPropertiesForKeys: [.isDirectoryKey],
@@ -1102,7 +1162,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       lock.unlock()
       return
     }
-    lock.unlock()
+    defer { lock.unlock() }
     try? FileManager.default.createDirectory(at: SaizenStorage.libraryDir, withIntermediateDirectories: true)
     try? data.write(to: SaizenStorage.manifestURL, options: .atomic)
   }
@@ -1122,22 +1182,33 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     }
   }
 
+  private var bookmarkOptions: URL.BookmarkCreationOptions {
+    #if os(macOS)
+    return .withSecurityScope
+    #else
+    return .minimalBookmark
+    #endif
+  }
+
   private func restoreBookmark() {
     guard let data = manifest.bookmark else { return }
     var stale = false
-    // iOS: do not use .withSecurityScope (macOS-only). Document-picker bookmarks
-    // restore implicit security scope; then startAccessingSecurityScopedResource().
+    #if os(macOS)
+    let options: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
+    #else
+    let options: URL.BookmarkResolutionOptions = []
+    #endif
     guard let url = try? URL(
       resolvingBookmarkData: data,
-      options: [],
+      options: options,
       relativeTo: nil,
       bookmarkDataIsStale: &stale
     ) else { return }
-    _ = url.startAccessingSecurityScopedResource()
+    guard url.startAccessingSecurityScopedResource() else { return }
     scopedRoot = url
     if stale {
       manifest.bookmark = try? url.bookmarkData(
-        options: .minimalBookmark,
+        options: bookmarkOptions,
         includingResourceValuesForKeys: nil,
         relativeTo: nil
       )
@@ -1150,10 +1221,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       throw NSError(
         domain: "SaizenDownloads",
         code: 6,
-        userInfo: [NSLocalizedDescriptionKey: "Choose an On My iPhone folder, not iCloud Drive."]
+        userInfo: [NSLocalizedDescriptionKey: "Choose a local folder for downloads."]
       )
     }
-    scopedRoot?.stopAccessingSecurityScopedResource()
     guard url.startAccessingSecurityScopedResource() else {
       throw NSError(
         domain: "SaizenDownloads",
@@ -1161,12 +1231,19 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
         userInfo: [NSLocalizedDescriptionKey: "Could not access the selected folder."]
       )
     }
+    let bookmark: Data
+    do {
+      bookmark = try url.bookmarkData(
+        options: bookmarkOptions,
+        includingResourceValuesForKeys: nil,
+        relativeTo: nil
+      )
+    } catch {
+      url.stopAccessingSecurityScopedResource()
+      throw error
+    }
+    scopedRoot?.stopAccessingSecurityScopedResource()
     scopedRoot = url
-    let bookmark = try url.bookmarkData(
-      options: .minimalBookmark,
-      includingResourceValuesForKeys: nil,
-      relativeTo: nil
-    )
     lock.lock()
     manifest.bookmark = bookmark
     manifest.folderDisplayPath = path
@@ -1179,6 +1256,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
   }
 
   private func accessingRoot() throws -> URL {
+    if manifest.bookmark != nil && scopedRoot == nil { throw CocoaError(.fileWriteNoPermission) }
     let root = activeRoot()
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     return root
@@ -1196,6 +1274,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       return nil
     }
     if rel.hasPrefix("/") || rel.hasPrefix("~") || rel.contains("\0") { return nil }
+    guard manifest.bookmark == nil || scopedRoot != nil else { return nil }
     let root = activeRoot().standardizedFileURL
     let dest = root.appendingPathComponent(rel).standardizedFileURL
     guard Self.isContained(dest, in: root) else { return nil }
@@ -1216,6 +1295,7 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     monitor.start(queue: DispatchQueue.global(qos: .utility))
   }
 
+  #if canImport(UIKit)
   private func updateKeepAlive() {
     lock.lock()
     let torrentActive = manifest.jobs.contains { $0.kind == "torrent" && ($0.status == "downloading" || $0.status == "queued") }
@@ -1263,6 +1343,9 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     // Never notifyOthersOnDeactivation — that pauses AVPlayer / VLC mid-watch.
   }
 
+  #else
+  private func updateKeepAlive() {}
+  #endif
   private func requestNotificationPermission() {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
   }
@@ -1371,9 +1454,11 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       let k = explicit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       if k == "torrent" || k == "http" || k == "hls" { return k }
     }
+  #if canImport(UIKit)
     if source.hasPrefix("magnet:") || LibtorrentEngine.isTorrentFileURL(source) {
       return "torrent"
     }
+  #endif
     let lower = source.lowercased()
     if lower.contains(".m3u8") { return "hls" }
     return "http"
@@ -1430,3 +1515,7 @@ private extension SaizenDownloadRecord {
     return d
   }
 }
+
+#if canImport(UIKit)
+extension DownloadCoordinator: UIDocumentPickerDelegate {}
+#endif

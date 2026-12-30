@@ -47,7 +47,7 @@ public final class ModuleResolveSession: @unchecked Sendable {
     var startupError: ModuleRuntimeError?
     contextQueue.sync {
       context.exceptionHandler = { _, exception in
-        NSLog("[Saizen] Module JS exception: %@", exception?.toString() ?? "?")
+        NSLog("[Saizen] Module JS exception")
       }
       installTimers()
       installFetchBridge()
@@ -195,9 +195,6 @@ public final class ModuleResolveSession: @unchecked Sendable {
     let stream0Keys =
       (streams.first.flatMap { Self.dictionary(from: $0) }?.keys.sorted().joined(separator: ",")) ?? "-"
     NSLog("[Saizen] extractStreamUrl keys=%@ stream0Keys=%@", payloadKeys, stream0Keys)
-    if let subs = object["subtitles"] ?? object["subs"] ?? object["tracks"] {
-      NSLog("[Saizen] extractStreamUrl subtitlesPreview=%@", Self.previewValue(subs))
-    }
     let harvested = copyHarvestedSubtitles()
     if ModuleSubtitlePicker.pickURL(payload: object, stream: nil, baseURL: baseURL) == nil,
        !harvested.isEmpty {
@@ -208,7 +205,6 @@ public final class ModuleResolveSession: @unchecked Sendable {
       )
     }
 
-    var loggedSubtitle = false
     return try streams.compactMap { item -> StreamCandidate? in
       guard var stream = Self.dictionary(from: item) else {
         throw ModuleRuntimeError.invalidReturn
@@ -240,14 +236,6 @@ public final class ModuleResolveSession: @unchecked Sendable {
         stream: stream,
         baseURL: baseURL
       )
-      if let picked, !loggedSubtitle {
-        loggedSubtitle = true
-        NSLog(
-          "[Saizen] extractStreamUrl picked subtitle=%@ tracks=%d",
-          picked.absoluteString,
-          tracks.count
-        )
-      }
       return StreamCandidate(
         url: url,
         headers: headers,
@@ -415,14 +403,8 @@ public final class ModuleResolveSession: @unchecked Sendable {
 
     context.setObject(fetchBlock, forKeyedSubscript: "__saizenNativeFetch" as NSString)
 
-    let logBlock: @convention(block) (JSValue?) -> Void = { args in
-      var message = args?.toString() ?? ""
-      // Modules dump huge HTML/JSON into console; keep Xcode console usable.
-      if message.count > 400 {
-        message = String(message.prefix(400)) + "…"
-      }
-      NSLog("[Saizen][module] %@", message)
-    }
+    // Scripts can log signed media URLs, headers and cookies.
+    let logBlock: @convention(block) (JSValue?) -> Void = { _ in }
     context.setObject(logBlock, forKeyedSubscript: "__saizenConsoleLog" as NSString)
 
     context.evaluateScript(
@@ -762,21 +744,6 @@ public final class ModuleResolveSession: @unchecked Sendable {
     }
   }
 
-  private static func previewValue(_ value: Any) -> String {
-    if let s = value as? String {
-      return "string(len=\(s.count)) \(String(s.prefix(400)))"
-    }
-    if let s = value as? NSString {
-      return "nsstring(len=\(s.length)) \(String((s as String).prefix(400)))"
-    }
-    if JSONSerialization.isValidJSONObject(value),
-       let data = try? JSONSerialization.data(withJSONObject: value),
-       let text = String(data: data, encoding: .utf8) {
-      return String(text.prefix(500))
-    }
-    return String(describing: type(of: value))
-  }
-
   private static func decodeModuleJSON(_ value: Any) -> Any? {
     if let string = value as? String {
       let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -843,7 +810,7 @@ public final class ModuleResolveSession: @unchecked Sendable {
   }
 }
 
-private final class ResumeOnce {
+private final class ResumeOnce: @unchecked Sendable {
   private let lock = NSLock()
   private var didResume = false
 

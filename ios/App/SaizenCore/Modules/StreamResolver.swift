@@ -169,6 +169,7 @@ public final class StreamResolver: @unchecked Sendable {
     expectedEpisodes: Int? = nil,
     format: String? = nil,
     allowNsfw: Bool = false,
+    recordHealth: Bool = true,
     onReady: (@MainActor ([StreamCandidate]) -> Void)? = nil
   ) async throws -> [StreamCandidate] {
     let modules = Self.enabledModules(allowNsfw: allowNsfw)
@@ -183,7 +184,7 @@ public final class StreamResolver: @unchecked Sendable {
     await withTaskGroup(of: (Int, [StreamCandidate]).self) { group in
       for (index, module) in modules.enumerated() {
         group.addTask {
-          let found = await Self.resolveOnModule(module, lookup: lookup, episodes: [episode])[episode] ?? []
+          let found = await Self.resolveOnModule(module, lookup: lookup, episodes: [episode], recordHealth: recordHealth)[episode] ?? []
           return (index, found)
         }
       }
@@ -261,6 +262,17 @@ public final class StreamResolver: @unchecked Sendable {
     format: String? = nil,
     allowNsfw: Bool = false
   ) async throws -> [[String: Any]] {
+    let results = try await resolveDownloadCandidates(title: title, anilistId: anilistId, episodes: episodes,
+      query: query, aliases: aliases, expectedEpisodes: expectedEpisodes, format: format, allowNsfw: allowNsfw)
+    return results.keys.sorted().map { episode in
+      ["episode": episode, "candidates": (results[episode] ?? []).map(Self.encodeCandidateDict)]
+    }
+  }
+
+  public func resolveDownloadCandidates(
+    title: String, anilistId: Int, episodes: [Int], query: String?, aliases: [String],
+    expectedEpisodes: Int?, format: String?, allowNsfw: Bool = false, recordHealth: Bool = true
+  ) async throws -> [Int: [StreamCandidate]] {
     let modules = Self.enabledModules(allowNsfw: allowNsfw)
     guard !modules.isEmpty else { throw StreamResolverError.noEnabledModules }
     let wanted = episodes.filter { $0 > 0 }
@@ -273,16 +285,14 @@ public final class StreamResolver: @unchecked Sendable {
     var remaining = Set(wanted)
     var results: [Int: [StreamCandidate]] = [:]
     for module in ordered where !remaining.isEmpty {
-      let matches = await Self.resolveOnModule(module, lookup: lookup, episodes: remaining.sorted())
+      let matches = await Self.resolveOnModule(module, lookup: lookup, episodes: remaining.sorted(), recordHealth: recordHealth)
       for (episode, candidates) in matches {
         remaining.remove(episode)
         results[episode] = Self.rankCandidates(candidates, lastGood: lastGood)
       }
     }
     guard !results.isEmpty else { throw StreamResolverError.noCandidates }
-    return results.keys.sorted().map { episode in
-      ["episode": episode, "candidates": (results[episode] ?? []).map(Self.encodeCandidateDict)]
-    }
+    return results
   }
 
   private static func orderModulesForDownload(
@@ -382,10 +392,10 @@ public final class StreamResolver: @unchecked Sendable {
   // MARK: - Per-module chain
 
   static func resolveOnModule(
-    _ module: InstalledModule, lookup: ShowLookup, episodes: [Int]
+    _ module: InstalledModule, lookup: ShowLookup, episodes: [Int], recordHealth: Bool = true
   ) async -> [Int: [StreamCandidate]] {
     let id = module.id
-    let health = ModuleHealth.shared
+    let health = recordHealth ? ModuleHealth.shared : nil
     let cache = ShowResolveCache.shared
     do {
       let source = try await ModuleStore.shared.loadScriptSource(for: id)
@@ -404,7 +414,7 @@ public final class StreamResolver: @unchecked Sendable {
         }
       }
       guard let show else {
-        health.record(id, "noMatch")
+        health?.record(id, "noMatch")
         return [:]
       }
       let rows: [[String: Any]]
@@ -423,27 +433,27 @@ public final class StreamResolver: @unchecked Sendable {
       for ep in episodes {
         if Task.isCancelled { break }
         guard let url = pickEpisodeURL(from: rows, episode: ep) else {
-          health.record(id, "missing", incomplete: true)
+          health?.record(id, "missing", incomplete: true)
           continue
         }
         do {
           let raw = try await session.extractStreamUrl(url)
           var verified = await verify(raw)
           guard !verified.isEmpty else {
-            health.record(id, raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
+            health?.record(id, raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
             continue
           }
           for index in verified.indices { verified[index].incomplete = incomplete }
           results[ep] = verified
-          health.record(id, "ready", incomplete: incomplete,
+          health?.record(id, "ready", incomplete: incomplete,
                         height: verified.map { parseQuality($0.quality) }.max() ?? 0)
         } catch {
-          health.record(id, "error", incomplete: incomplete)
+          health?.record(id, "error", incomplete: incomplete)
         }
       }
       return results
     } catch {
-      health.record(id, "error")
+      health?.record(id, "error")
       return [:]
     }
   }
@@ -521,18 +531,18 @@ public final class StreamResolver: @unchecked Sendable {
         let player = AVPlayer(playerItem: item)
 
         var observer: NSKeyValueObservation?
-        let finish: (((Int, Bool)?) -> Void) = { result in
+        let finish: @MainActor @Sendable ((Int, Bool)?) -> Void = { result in
           resume.resume {
             observer?.invalidate()
+            observer = nil
             player.replaceCurrentItem(with: nil)
             continuation.resume(returning: result)
           }
         }
 
-        let timeoutWork = DispatchWorkItem {
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
           finish(nil)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
 
         observer = item.observe(\.status, options: [.initial, .new]) { item, _ in
           switch item.status {
@@ -545,12 +555,10 @@ public final class StreamResolver: @unchecked Sendable {
               if height == 0, let track = try? await asset.loadTracks(withMediaType: .video).first {
                 height = (try? await track.load(.naturalSize))?.height ?? 0
               }
-              timeoutWork.cancel()
               finish(height.isFinite && height > 0 && height < 65536 ? (Int(height), !variants.isEmpty) : nil)
             }
           case .failed:
-            timeoutWork.cancel()
-            finish(nil)
+            Task { @MainActor in finish(nil) }
           case .unknown:
             break
           @unknown default:

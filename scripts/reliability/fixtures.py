@@ -46,6 +46,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         try:
+            if name == 'pause':
+                self.wfile.write(data[:len(data) // 2])
+                self.wfile.flush()
+                time.sleep(1.5)
+                data = data[len(data) // 2:]
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
             pass
