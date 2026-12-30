@@ -1,0 +1,106 @@
+# Saizen native app: status
+
+Updated 30 December 2026. The foundation is built and the app launches on the iOS simulator. **None of the real screens exist yet.** Every route shows a "Coming soon" placeholder.
+
+This is the 1.6.0 development baseline. Keep the iOS marketing version at 1.6.0 until the native UI is finalized. The release preflight checks this version.
+
+## Run it
+
+```sh
+cd nitro
+bash scripts/setup.sh          # once per checkout
+source scripts/env.sh          # in every new shell
+bun run start                  # dev server, then press i
+```
+
+| Task | Command |
+|---|---|
+| Typecheck | `bun run typecheck` |
+| Unit tests | `bun test` |
+| Build and open | `bun run ios --device <UDID>` |
+| Simulator tests | `bun run nitro-ui test --platform ios --device <UDID> --test-timeout 15000 tests/native` |
+| IPA | `bash scripts/build-ipa.sh` |
+| Check the secret scan | `bash scripts/test-scan.sh` |
+
+Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup installs Bun 1.5 under `.work/tools`. Public OAuth client IDs go in `.env.local`.
+
+## What is done
+
+### Project
+- A self-contained NitroUI 0.8 app in `nitro/`, outside the pnpm workspace. iOS only.
+- Bundle ID `app.saizen.nitro`, so it installs beside the old app. iOS 17+, version 1.6.0, dark appearance, Saizen icon.
+
+### Native engine (`Modules/Core`, `ios/`)
+- A copy of the Swift engine: modules, AVPlayer, downloads, auth, sync and torrent.
+- The four plugin adapters run on a compatibility layer in `engine/Compat`. Player dismissal releases window ownership before UIKit detaches the root controller. JavaScript reaches them through `Core.invoke` and one event handler.
+- The player opens in its own window, so closing a sheet can't take it down.
+- Background downloads and OAuth callbacks are wired into the app delegates.
+- libtorrent (device only) and VLC link when present in `vendor/`.
+
+### App logic (`src/host`, `src/lib`, `src/shared`)
+- The TypeScript logic from `apps/web/src/lib`, with storage on MMKV, session data in memory, and Capacitor calls replaced.
+- `bootstrapApp()` handles startup.
+- An app-wide playback controller in `src/lib/app/playbackController.ts` covers source search, fallback, next episode, resume and batch downloads.
+- Data loaders for Home, Search, Schedule, title, Modules and Adult screens. See `src/lib/app/README.md`.
+
+### UI kit (`Modules/Kit`, `src/ui`)
+- UIKit controls: switches, segmented controls, steppers, sliders, pickers, menus, alerts, search, toolbar buttons, haptics, toasts.
+- Shared components for screens, sheets, lists, buttons, posters, the hero carousel and empty states, with Liquid Glass on chrome and a runtime accent color. See `src/ui/README.md`.
+
+### Navigation (`src/App.tsx`, `src/nav`)
+- Tabs for Home, Search, Schedule and More, plus Adult when enabled. Each tab has its own stack.
+- Typed routes, an error boundary per screen, and automatic presentation of the source sheet.
+
+### Packaging
+- `scripts/build-ipa.sh` builds a Release IPA, unsigned by default, and scans it for secrets.
+
+## What was verified
+
+| Check | Result |
+|---|---|
+| `bun run typecheck` | Passes |
+| `bun test` | 42 passed |
+| Secret scan self-test | Passes |
+| Simulator launch of the combined app | Tab bar and placeholder render |
+| Simulator tests, including live AniList fetch, Keychain and HLS playback | 19 passed on iPhone 17 with iOS 27.2, including the UI kit and player dismissal |
+| Release IPA and device build with libtorrent and VLC | Succeeded with the UI kit and player dismissal fix |
+
+Logs and screenshots are in `.work/evidence/`, which is not tracked by git.
+
+## What is left
+
+### 1. Build the screens
+Replace the placeholders in each `index.tsx`. `docs/SCREENS.md` has the rules, `docs/design/` has the reference layout, and `../Saizen-NitroUI-preview.temp.html` shows it.
+
+| Folder | Screens | Sheets |
+|---|---|---|
+| `src/screens/browse` | Home, Search, Schedule, Character, Staff, Manga | Search filters |
+| `src/screens/title` | Anime detail | Sources, list edit, collections, download picker |
+| `src/screens/more` | Settings, Accounts, Playback, Downloads, Modules, Appearance, Changelog | Module filters, add module |
+| `src/screens/adult` | Adult home, search, title, settings | Source tags |
+
+Start with Search, Anime and Sources to prove the full path from finding a title to playing it.
+
+### 2. Finish the UI test driver
+`tests/ui/drive.sh` builds and can launch an app, but its steps haven't been proven. Use a Release simulator build, or keep the dev server running.
+
+### 3. Fix and verify known gaps
+- **UI kit.** Taps, scrolling, menus, alerts, sheets and pull-to-refresh have not been exercised with real touches. Check that the large title collapses correctly on scroll.
+- **Sheets.** They now live inside each tab's stack. Confirm they present properly. Wrapping the tabs in an outer stack coincided with a launch crash.
+- **Player window.** Check closing the player by hand, rotation, Picture in Picture, and the other hosts presented from `PlayerRouter.swift`.
+- **Loaders.** Compare each loader in `src/lib/app` with its old page while building that screen. They were extracted quickly and are lightly tested.
+- **Connectivity.** `navigator.onLine` always reports online.
+- **Long lists.** `Rail` renders every child. Use recycled lists where it matters and measure on a device. No performance comparison has been made.
+- **Cold-start links.** A callback URL that launches the app is also passed to NitroUI. The JS app ignores it, but keep it that way or filter it.
+- **Large titles.** They are drawn in content because UIKit large titles didn't appear inside NitroUI's nested navigation.
+
+### 4. Review
+Follow the Workhorse workflow in `agent-engineering-playbook`: independent code review, regression run, UI review and QA against the acceptance checks in `docs/PLAN.md`, then the judge and the manual review checklist.
+
+### 5. Release
+1. Rerun the simulator tests and `bash scripts/build-ipa.sh`.
+2. Test on a physical iPhone, including sign-in, real modules and downloads.
+3. Verify the final UI and device behavior before publishing a release.
+
+### Later, optional
+Moving existing users over from the old app would need the `app.saizen` bundle ID and an importer for its stored data.

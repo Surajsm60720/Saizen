@@ -1,0 +1,12 @@
+{
+  "extends": "nitro-ui-cli/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@saizen/shared": ["./src/shared/index.ts"],
+      "@saizen/shared/*": ["./src/shared/*"]
+    }
+  },
+  "include": ["src", "nitro-env.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

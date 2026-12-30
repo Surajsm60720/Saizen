@@ -1,0 +1,5 @@
+# Probe the gallery home screen and dump the tree.
+launch
+wait 1.5
+screenshot 01-probe-home
+dump 01-probe-home.tree.txt

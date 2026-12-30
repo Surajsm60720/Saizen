@@ -1,0 +1,3 @@
+#include "../.nitro/NitroUI.xcconfig"
+LIBRARY_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) $(NITRO_PROJECT_ROOT)/vendor/libtorrent-ios/lib
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -lc++ -ltorrent -ltry_signal

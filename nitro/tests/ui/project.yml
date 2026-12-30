@@ -1,0 +1,47 @@
+name: UIDriver
+options:
+  bundleIdPrefix: app.saizen.uidriver
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    SDKROOT: iphoneos
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGNING_ALLOWED: YES
+    DEVELOPMENT_TEAM: ""
+    ONLY_ACTIVE_ARCH: YES
+targets:
+  UIDriverHost:
+    type: application
+    platform: iOS
+    sources:
+      - path: Host
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.saizen.uidriver.host
+        PRODUCT_NAME: UIDriverHost
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: UIDriverHost
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  UIDriverTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UIDriverTests
+    dependencies:
+      - target: UIDriverHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.saizen.uidriver.tests
+        PRODUCT_NAME: UIDriverTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: UIDriverHost

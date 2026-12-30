@@ -1,0 +1,36 @@
+{
+  "dependencies": {
+    "@urql/core": "^5.1.0",
+    "app-core": "workspace:*",
+    "app-kit": "workspace:*",
+    "nitro-links": "0.8.0",
+    "nitro-mmkv": "0.8.0",
+    "nitro-networking": "0.8.0",
+    "nitro-ui-cli": "0.8.0",
+    "nitro-ui-core": "0.8.0",
+    "nitro-ui-glass": "0.8.0",
+    "nitro-ui-navigation": "0.8.0",
+    "nitro-ui-renderer": "0.8.0",
+    "react": "19.3.0"
+  },
+  "workspaces": [
+    "Modules/*"
+  ],
+  "name": "saizen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "nitro-ui prepare",
+    "start": "nitro-ui start",
+    "ios": "nitro-ui ios",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "ipa": "bash scripts/build-ipa.sh"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "nitro-ui-harness": "0.8.0",
+    "typescript": "7.0.2"
+  },
+  "version": "1.6.0"
+}

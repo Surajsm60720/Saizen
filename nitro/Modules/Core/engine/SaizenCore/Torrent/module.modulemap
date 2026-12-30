@@ -1,0 +1,4 @@
+module SaizenLibtorrent {
+  header "LibtorrentBridge.h"
+  export *
+}
