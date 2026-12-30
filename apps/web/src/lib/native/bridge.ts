@@ -190,7 +190,8 @@ export async function installSaizenBridge(): Promise<void> {
       idMal: progress.idMal ?? active?.idMal ?? null,
       positionSec: Number(progress.positionSec),
       durationSec: Number(progress.durationSec),
-      totalEpisodes: active?.totalEpisodes
+      totalEpisodes: active?.totalEpisodes,
+      privateContent: active?.privateContent
     })
   }).catch(() => {})
 

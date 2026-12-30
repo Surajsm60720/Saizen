@@ -8,6 +8,22 @@ FAIL=0
 
 echo "==> Saizen preflight-release"
 
+# The native UI redesign is in progress. Keep the iOS marketing version fixed.
+node --input-type=module - "$ROOT" <<'JS'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+const read = path => readFileSync(join(process.argv[2], path), 'utf8')
+const version = '1.6.0'
+const manifests = ['package.json', 'apps/mobile/package.json', 'apps/web/package.json', 'packages/shared/package.json']
+const settings = [...read('apps/mobile/ios/App/App.xcodeproj/project.pbxproj').matchAll(/MARKETING_VERSION = ([^;]+);/g)]
+if (manifests.some(path => JSON.parse(read(path)).version !== version) ||
+    !read('apps/web/src/lib/version.ts').includes("export const APP_VERSION = '" + version + "'") ||
+    settings.length !== 2 || settings.some(match => match[1] !== version)) {
+  throw new Error('Keep the iOS marketing version at 1.6.0 until the native UI is finalized.')
+}
+console.log('ok: iOS version 1.6.0')
+JS
+
 # 1. Never track env secrets or IPAs
 if git -C "$ROOT" ls-files | grep -Ei '\.env($|\.)|\.ipa$' | grep -v '\.env\.example' >/dev/null; then
   echo "FAIL: env/ipa files are tracked by git"

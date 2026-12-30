@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import { installSaizenBridge } from '@/lib/native/bridge'
 import { refreshNative } from '@/lib/native'
+import { syncHistory } from '@/lib/watch/deviceSync'
 import { flushPendingListSync } from '@/lib/watch/progress'
 import { markBridgeReady } from '@/lib/native/ready'
 import { hydrateTokenMirrors, scrubLegacyCredentialSecrets, clearOAuthCredentialOverrides } from '@/lib/auth'
@@ -72,9 +73,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
-    const reconnect = () => void flushPendingListSync()
+    const reconnect = () => {
+      void flushPendingListSync()
+      void syncHistory().catch(() => {})
+    }
+    const foreground = () => {
+      if (document.visibilityState === 'visible') void syncHistory().catch(() => {})
+    }
+    document.addEventListener('visibilitychange', foreground)
     window.addEventListener('online', reconnect)
-    return () => window.removeEventListener('online', reconnect)
+    return () => {
+      document.removeEventListener('visibilitychange', foreground)
+      window.removeEventListener('online', reconnect)
+    }
   }, [])
 
   useEffect(() => {
@@ -86,6 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       clearOAuthCredentialOverrides()
       await hydrateTokenMirrors()
       markBridgeReady()
+      void syncHistory().catch(() => {})
       setDownloadSettings({})
       initDownloadStore()
       if (navigator.onLine) void flushPendingListSync()

@@ -20,6 +20,7 @@
 		A1AU0001AUTHSESS01 /* SaizenCore/Auth/AuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AU0002AUTHSESS02 /* SaizenCore/Auth/AuthSession.swift */; };
 		A1AU0003KEYCHAIN01 /* SaizenCore/Auth/SaizenKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AU0004KEYCHAIN02 /* SaizenCore/Auth/SaizenKeychain.swift */; };
 		A1AU0005SECRETSTORE01 /* SaizenCore/Auth/AnilistCallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AU0006SECRETSTORE02 /* SaizenCore/Auth/AnilistCallback.swift */; };
+		7DC08281372848E993BA0101 /* SaizenCore/Sync/WatchSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC08281372848E993BA0102 /* SaizenCore/Sync/WatchSync.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
@@ -79,6 +80,7 @@
 		A1AU0002AUTHSESS02 /* SaizenCore/Auth/AuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Auth/AuthSession.swift; sourceTree = "<group>"; };
 		A1AU0004KEYCHAIN02 /* SaizenCore/Auth/SaizenKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Auth/SaizenKeychain.swift; sourceTree = "<group>"; };
 		A1AU0006SECRETSTORE02 /* SaizenCore/Auth/AnilistCallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Auth/AnilistCallback.swift; sourceTree = "<group>"; };
+		7DC08281372848E993BA0102 /* SaizenCore/Sync/WatchSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Sync/WatchSync.swift; sourceTree = "<group>"; };
 		61AADF12714A49A785221F68 /* Plugins/SaizenPlayer/SaizenPlayerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins/SaizenPlayer/SaizenPlayerPlugin.swift; sourceTree = "<group>"; };
 		A06D3A4C8C434A2C87BC878F /* SaizenCore/HTTP/HTTPRangeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/HTTP/HTTPRangeServer.swift; sourceTree = "<group>"; };
 		A873FC6416834EE49673EAC5 /* SaizenCore/Torrent/TorrentEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Torrent/TorrentEngine.swift; sourceTree = "<group>"; };
@@ -188,6 +190,7 @@
 				A1AU0002AUTHSESS02 /* SaizenCore/Auth/AuthSession.swift */,
 				A1AU0004KEYCHAIN02 /* SaizenCore/Auth/SaizenKeychain.swift */,
 				A1AU0006SECRETSTORE02 /* SaizenCore/Auth/AnilistCallback.swift */,
+				7DC08281372848E993BA0102 /* SaizenCore/Sync/WatchSync.swift */,
 				5D02D61996A24B21A848A951 /* Plugins/SaizenTorrent/SaizenTorrentPlugin.swift */,
 				61AADF12714A49A785221F68 /* Plugins/SaizenPlayer/SaizenPlayerPlugin.swift */,
 				EF4B6488169F4812815DE1C4 /* Plugins/SaizenAuth/SaizenAuthPlugin.swift */,
@@ -352,6 +355,7 @@
 				A1AU0001AUTHSESS01 /* SaizenCore/Auth/AuthSession.swift in Sources */,
 				A1AU0003KEYCHAIN01 /* SaizenCore/Auth/SaizenKeychain.swift in Sources */,
 				A1AU0005SECRETSTORE01 /* SaizenCore/Auth/AnilistCallback.swift in Sources */,
+				7DC08281372848E993BA0101 /* SaizenCore/Sync/WatchSync.swift in Sources */,
 				CEB26AFB3C7E46CA98F53771 /* Plugins/SaizenTorrent/SaizenTorrentPlugin.swift in Sources */,
 				81624850B61649BC99DE4BE0 /* Plugins/SaizenPlayer/SaizenPlayerPlugin.swift in Sources */,
 				7ECEA436F8C5433FBC5233CB /* Plugins/SaizenAuth/SaizenAuthPlugin.swift in Sources */,
@@ -526,7 +530,7 @@
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = app.saizen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -562,7 +566,7 @@
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.5.3;
+				MARKETING_VERSION = 1.6.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.saizen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";

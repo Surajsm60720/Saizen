@@ -1,3 +1,4 @@
+import { recordSharedProgress, type SharedPoint } from './deviceSync'
 import { getWatchSettings } from './settings'
 import { recordProbedDuration } from './episodeMeta'
 import {
@@ -58,6 +59,10 @@ function writeMap(map: Record<string, WatchProgress>) {
   }
 }
 
+export function existingProgress(): WatchProgress[] {
+  return isIncognitoMode() ? [] : Object.values(readMap())
+}
+
 export function getWatchProgress(
   anilistId: number,
   episode: number
@@ -92,6 +97,7 @@ export function updateWatchProgress(opts: {
   durationSec: number
   totalEpisodes?: number | null
   manual?: boolean
+  privateContent?: boolean
 }): ProgressUpdateResult | null {
   const { anilistId, episode, positionSec, durationSec } = opts
   if (!anilistId || !episode) return null
@@ -123,6 +129,7 @@ export function updateWatchProgress(opts: {
   }
   map[key] = progress
   writeMap(map)
+  if (!opts.privateContent) recordSharedProgress(progress)
 
   if (justCompleted) {
     void import('@/lib/watch/continue')
@@ -202,4 +209,20 @@ export function markEpisodeWatched(anilistId: number, episode: number, totalEpis
   return updateWatchProgress({
     anilistId, episode, totalEpisodes, positionSec: duration, durationSec: duration, manual: true
   })
+}
+
+/** Imported progress only updates local state. The originating device owns tracker writes. */
+export function applySharedProgress(points: SharedPoint[]) {
+  if (isIncognitoMode()) return
+  const map = readMap()
+  for (const point of points) {
+    const key = storageKey(point.anilistId, point.episode)
+    if ((map[key]?.updatedAt ?? 0) >= point.updatedAt) continue
+    if (point.deleted) {
+      if (!map[key]?.completed) delete map[key]
+    } else {
+      map[key] = { ...point, syncedEpisode: point.completed ? point.episode : undefined }
+    }
+  }
+  writeMap(map)
 }

@@ -743,7 +743,7 @@ function AnimeDetail() {
           const saved = automatic && !retry && downloadedByEp.get(ep.number)
           if (saved && native.playLibraryItem) {
             const totalEpisodes = media.episodes ?? null
-            setActivePlayback({ anilistId: media.id, episode: ep.number, idMal: media.idMal, totalEpisodes })
+            setActivePlayback({ anilistId: media.id, episode: ep.number, idMal: media.idMal, totalEpisodes, privateContent: isAdultMedia(media) })
             lastSource.current = null
             setStreamStatus('Opening saved episode…')
             await native.playLibraryItem(saved, {
@@ -1020,6 +1020,7 @@ function AnimeDetail() {
 
     setActivePlayback({
       anilistId: media.id,
+      privateContent: isAdultMedia(media),
       episode: selected.number,
       idMal: media.idMal ?? null,
       totalEpisodes

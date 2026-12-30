@@ -3,6 +3,7 @@
 export type ActivePlayback = {
   anilistId: number
   episode: number
+  privateContent?: boolean
   idMal?: number | null
   totalEpisodes?: number | null
 }

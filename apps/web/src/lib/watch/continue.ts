@@ -1,6 +1,7 @@
 import type { AnimeMedia } from '@/lib/anilist'
 import { displayTitle } from '@/lib/anilist'
 
+import { recordRemoval, type SharedPoint } from './deviceSync'
 import { sequelChoices } from './upNext'
 import { getWatchSettings } from './settings'
 import {
@@ -167,6 +168,7 @@ export function recordContinueWatching(
 /** Drop a title from the local continue-watching rail (e.g. after list delete). */
 export function removeContinueWatching(anilistId: number) {
   if (!anilistId) return
+  recordRemoval(anilistId)
   write(read().filter((e) => e.anilistId !== anilistId))
 }
 
@@ -200,4 +202,23 @@ function hiddenTitles(): Set<number> {
   } catch {
     return new Set()
   }
+}
+
+export function applySharedContinue(points: SharedPoint[]) {
+  if (isIncognitoMode() || !getWatchSettings().continueWatchingEnabled) return
+  const entries = new Map(read().map(row => [row.anilistId, row]))
+  for (const point of points) {
+    const previous = entries.get(point.anilistId)
+    if (previous && previous.updatedAt > point.updatedAt) continue
+    if (point.deleted || (point.completed && point.totalEpisodes && point.episode >= point.totalEpisodes)) {
+      entries.delete(point.anilistId)
+    } else {
+      entries.set(point.anilistId, {
+        ...previous, anilistId: point.anilistId, title: point.title ?? previous?.title ?? 'Anime',
+        cover: point.cover ?? previous?.cover, episode: point.episode + Number(point.completed),
+        totalEpisodes: point.totalEpisodes, updatedAt: point.updatedAt
+      })
+    }
+  }
+  write([...entries.values()].sort((a, b) => b.updatedAt - a.updatedAt))
 }

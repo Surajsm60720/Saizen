@@ -1,5 +1,5 @@
 /** App marketing version — keep in sync with iOS MARKETING_VERSION. */
-export const APP_VERSION = '1.5.3'
+export const APP_VERSION = '1.6.0'
 export const APP_VERSION_LABEL = `v${APP_VERSION}`
 
 export type ChangelogEntry = {
@@ -10,6 +10,15 @@ export type ChangelogEntry = {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '1.6.0',
+    date: '2026-12-30',
+    title: 'Watch history across devices',
+    highlights: [
+      'Choose the same iCloud Drive folder on your iPhone and Mac in Settings → Device sync.',
+      'Sync your latest episode and playback position between devices.'
+    ]
+  },
   {
     version: '1.5.3',
     date: '2026-12-30',

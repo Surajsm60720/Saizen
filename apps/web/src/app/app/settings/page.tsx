@@ -35,6 +35,7 @@ import {
   subscribeAdultMode
 } from '@/lib/privacy/adult'
 import { clearViewerListCache, fetchViewerAnimeList } from '@/lib/anilist'
+import { chooseFolder, disconnectFolder, isFolderConnected, syncHistory } from '@/lib/watch/deviceSync'
 import { flushPendingListSync } from '@/lib/watch/progress'
 import getNative from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
@@ -264,6 +265,7 @@ export default function SettingsPage() {
           </details>
         </SettingsGroup>
 
+        {isApp && <DeviceSync paused={incognito || adultMode} />}
         <SettingsGroup title="Library">
           <SettingsLink href="/app/downloads/" icon={Download} label="Downloads" hint="Queue and saved episodes" />
           <SettingsLink href="/app/modules/" icon={Blocks} label="Modules" hint="Streaming sources" />
@@ -456,5 +458,37 @@ function SettingsLink({
       {children}
       <ChevronRight className="size-4 text-muted-foreground" />
     </Link>
+  )
+}
+
+function DeviceSync({ paused }: { paused: boolean }) {
+  const [connected, setConnected] = useState(isFolderConnected)
+  const [working, setWorking] = useState(false)
+
+  async function run(action: () => Promise<void>) {
+    setWorking(true)
+    try {
+      await action()
+      if (action === syncHistory && isFolderConnected()) toast.success('History synced')
+    } catch {
+      toast.error('Couldn’t sync. Check the shared folder.')
+    } finally {
+      setConnected(isFolderConnected())
+      setWorking(false)
+    }
+  }
+
+  return (
+    <SettingsGroup title="Device sync">
+      <SettingsRow label="Watch history" hint={paused ? 'Paused in Incognito and Adult Mode' :
+        connected ? 'Synced when you open Saizen' : 'Choose the same folder on your Mac and iPhone'}>
+        <Button disabled={paused || working} onClick={() => void run(connected ? syncHistory : chooseFolder)}>
+          {working ? 'Syncing…' : connected ? 'Sync now' : 'Choose folder'}
+        </Button>
+      </SettingsRow>
+      {connected && <Button variant="ghost" disabled={working} onClick={() => void run(disconnectFolder)}>
+        Disconnect folder
+      </Button>}
+    </SettingsGroup>
   )
 }

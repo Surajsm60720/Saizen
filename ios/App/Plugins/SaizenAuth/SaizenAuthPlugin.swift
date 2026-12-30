@@ -1,11 +1,15 @@
 import Capacitor
 import UIKit
+import UniformTypeIdentifiers
 
 @objc(SaizenAuthPlugin)
 public class SaizenAuthPlugin: CAPPlugin, CAPBridgedPlugin {
   public let identifier = "SaizenAuthPlugin"
   public let jsName = "SaizenAuth"
   public let pluginMethods: [CAPPluginMethod] = [
+    CAPPluginMethod(name: "chooseSyncFolder", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "syncHistory", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "disconnectSync", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "authAnilist", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "authMAL", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "exchangeMalToken", returnType: CAPPluginReturnPromise),
@@ -314,5 +318,64 @@ public class SaizenAuthPlugin: CAPPlugin, CAPBridgedPlugin {
       out[kv[0]] = kv[1].removingPercentEncoding ?? kv[1]
     }
     return out
+  }
+}
+
+extension SaizenAuthPlugin: UIDocumentPickerDelegate {
+  private static let syncQueue = DispatchQueue(label: "app.saizen.history")
+  private static var folderCall: CAPPluginCall?
+
+  @objc func chooseSyncFolder(_ call: CAPPluginCall) {
+    DispatchQueue.main.async {
+      guard Self.folderCall == nil, let presenter = self.bridge?.viewController else {
+        call.reject("Close the current picker first.")
+        return
+      }
+      Self.folderCall = call
+      let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+      picker.delegate = self
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    defer { Self.folderCall = nil }
+    guard let folder = urls.first else { Self.folderCall?.reject("No folder selected."); return }
+    do {
+      try WatchSync.connect(folder)
+      Self.folderCall?.resolve(["connected": true])
+    } catch {
+      Self.folderCall?.reject("Couldn’t access this folder.")
+    }
+  }
+
+  public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    Self.folderCall?.resolve(["connected": false])
+    Self.folderCall = nil
+  }
+
+  @objc func disconnectSync(_ call: CAPPluginCall) {
+    Self.syncQueue.async {
+      WatchSync.disconnect()
+      call.resolve()
+    }
+  }
+
+  @objc func syncHistory(_ call: CAPPluginCall) {
+    guard let payload = call.getString("payload"), payload.utf8.count <= 2_000_000 else {
+      call.reject("Invalid history.")
+      return
+    }
+    Self.syncQueue.async {
+      guard WatchSync.connected else { call.resolve(["connected": false]); return }
+      do {
+        let local = try JSONDecoder().decode([WatchPoint].self, from: Data(payload.utf8))
+        let merged = try WatchSync.exchange(local)
+        let text = String(decoding: try JSONEncoder().encode(merged), as: UTF8.self)
+        call.resolve(["connected": true, "payload": text])
+      } catch {
+        call.reject("Couldn’t sync history. Check the shared folder.")
+      }
+    }
   }
 }
