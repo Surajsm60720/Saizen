@@ -90,6 +90,18 @@ final class DownloadOfflineTests: XCTestCase {
 
         OfflineDownloadMeta.removeSubtitles(jobId: "job-1", baseDir: dir)
         XCTAssertTrue(OfflineDownloadMeta.loadSubtitles(jobId: "job-1", baseDir: dir).isEmpty)
+
+        // Lasting storage must live under Application Support (not Caches) and migrate legacy Caches files
+        XCTAssertTrue(OfflineDownloadMeta.lastingBaseDir.path.contains("Application Support"))
+        XCTAssertFalse(OfflineDownloadMeta.lastingBaseDir.path.contains("/Caches/"))
+        let legacyDir = dir.appendingPathComponent("legacy-caches", isDirectory: true)
+        let lastingDir = dir.appendingPathComponent("app-support", isDirectory: true)
+        _ = OfflineDownloadMeta.saveSubtitleFiles(jobId: "legacy-job", tracks: [("English", Data(vtt.utf8))], baseDir: legacyDir)
+        let migrated = OfflineDownloadMeta.loadSubtitles(jobId: "legacy-job", baseDir: lastingDir, legacyBaseDir: legacyDir)
+        XCTAssertEqual(migrated.count, 1)
+        XCTAssertTrue(migrated[0].url.path.hasPrefix(lastingDir.path), "Legacy subtitles should migrate to lasting storage")
+        OfflineDownloadMeta.removeSubtitles(jobId: "legacy-job", baseDir: lastingDir, legacyBaseDir: legacyDir)
+        XCTAssertTrue(OfflineDownloadMeta.loadSubtitles(jobId: "legacy-job", baseDir: lastingDir, legacyBaseDir: legacyDir).isEmpty)
     }
 
     func testQueueManifestSurvivesQuitAndReopen() throws {

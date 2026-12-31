@@ -59,9 +59,9 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 | Check | Result |
 |---|---|
 | `bun run typecheck` | Passes |
-| `bun test` | 94 passed |
+| `bun test` | 106 passed (including shared changelog sync and bootstrap checks) |
 | Secret scan self-test | Passes |
-| Profiles, iPhone 17 and iPhone SE | `tests/ui/scripts/profiles.drive` goes from Search to a character, voice actor, manga, staff member and back to the same tab. `spoilers.drive` checks hidden spoilers and partial dates on iPhone 17 |
+| Profiles, iPhone 17 and iPhone SE | `tests/ui/scripts/profiles.drive` goes from Search to a character, voice actor, manga, staff member (`Credits (` heading) and back to the same tab, with hidden-keyboard `submit` fallback. `spoilers.drive` checks hidden spoilers and partial dates on iPhone 17 |
 | Accounts & sync | `tests/ui/scripts/accounts.drive` opens and cancels both browser sign-ins, then syncs with a folder on the simulator. A history entry written by hand to that file appeared in Continue Watching, and its removal marker took it away |
 | Release simulator UI | `tests/ui/scripts/search.drive` exercises Home, Search, filters, Frieren details, the empty source picker, Modules, Schedule and Settings. Not rerun since sources were installed on that simulator |
 | Modules, downloads, playback and appearance | `screens.drive` opens each screen. `playback.drive` finds a source and plays it. A 487 MB streamed episode was saved on the simulator |
@@ -91,8 +91,10 @@ Every screen is built. Still to check: My list in Schedule and Search with a rea
 - **Accounts.** Real sign-in, expiry and list updates need an account. Sync between an iPhone and a Mac through iCloud Drive needs both devices.
 - **Sign-in prompt.** iOS calls the app “NitroUI” there, because the generated bundle name follows the build target.
 - **Connectivity.** `navigator.onLine` always reports online.
-- **Long lists.** `Rail` renders every child. Use recycled lists where it matters and measure on a device. No performance comparison has been made.
-- **Cold-start links.** A callback URL that launches the app is also passed to NitroUI. The JS app ignores it, but keep it that way or filter it.
+- **Long lists.** `Rail` renders all children directly without an artificial 24-item cap (no `+1 more` card on 25-item AniList rows and no extra step after `Load more voice roles`). Use recycled lists where long vertical lists matter and measure on a device.
+- **Cold-start links.** Dead `AppDelegate` launch-options handling was removed (scenes deliver launch URLs to `SceneDelegate.scene(_:willConnectTo:)`). The JS app ignores launch URLs; `SceneDelegate.scene(_:openURLContexts:)` filters private OAuth callbacks before forwarding to NitroUI.
+- **Shared changelog.** `packages/shared/changelog.json` is the single source of truth; `scripts/sync-changelog.mjs` generates `nitro/src/lib/changelog.generated.json` (verified by `bun test` and `--check`) so `nitro/` still builds standalone.
+- **Secure connections.** `NSAllowsArbitraryLoads` is removed while keeping `NSAllowsLocalNetworking`. Verified HTTPS images, AniList GraphQL, and HTTPS HLS playback on the `Saizen-Verification` simulator.
 - **Large titles.** They are drawn in content because UIKit large titles didn't appear inside NitroUI's nested navigation.
 
 ### 4. Review

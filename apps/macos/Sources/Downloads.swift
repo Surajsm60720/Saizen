@@ -12,6 +12,13 @@ enum OfflineDownloadMeta {
         return base.appendingPathComponent("Saizen", isDirectory: true)
     }
 
+    /// Lasting app storage (Application Support) for downloaded sidecar subtitles so macOS Caches cleanup won't drop them.
+    static var lastingBaseDir: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? defaultBaseDir
+        return base.appendingPathComponent("Saizen", isDirectory: true)
+    }
+
     static func saveTitle(_ anime: Anime, baseDir: URL = defaultBaseDir) {
         guard !anime.isRestricted, anime.id != 0 else { return }
         let dir = baseDir.appendingPathComponent("offline-titles", isDirectory: true)
@@ -35,7 +42,7 @@ enum OfflineDownloadMeta {
     static func saveSubtitleFiles(
         jobId: String,
         tracks: [(label: String, data: Data)],
-        baseDir: URL = defaultBaseDir
+        baseDir: URL = lastingBaseDir
     ) -> [SidecarSubtitle] {
         guard !tracks.isEmpty else { return [] }
         let safeId = jobId.replacingOccurrences(of: "/", with: "_")
@@ -59,7 +66,7 @@ enum OfflineDownloadMeta {
         return out
     }
 
-    static func loadSubtitles(jobId: String, baseDir: URL = defaultBaseDir) -> [SidecarSubtitle] {
+    private static func readSubtitles(jobId: String, from baseDir: URL) -> [SidecarSubtitle] {
         let safeId = jobId.replacingOccurrences(of: "/", with: "_")
         let dir = baseDir
             .appendingPathComponent("offline-subtitles", isDirectory: true)
@@ -74,12 +81,37 @@ enum OfflineDownloadMeta {
         }
     }
 
-    static func removeSubtitles(jobId: String, baseDir: URL = defaultBaseDir) {
+    static func loadSubtitles(
+        jobId: String,
+        baseDir: URL = lastingBaseDir,
+        legacyBaseDir: URL? = defaultBaseDir
+    ) -> [SidecarSubtitle] {
+        let current = readSubtitles(jobId: jobId, from: baseDir)
+        if !current.isEmpty { return current }
+        guard let legacyBaseDir, legacyBaseDir != baseDir else { return [] }
+        let legacy = readSubtitles(jobId: jobId, from: legacyBaseDir)
+        guard !legacy.isEmpty else { return [] }
+        // Migrate existing legacy Caches subtitles into lasting storage while keeping them readable.
+        let payload = legacy.compactMap { track -> (label: String, data: Data)? in
+            guard let data = try? Data(contentsOf: track.url) else { return nil }
+            return (track.label, data)
+        }
+        let migrated = saveSubtitleFiles(jobId: jobId, tracks: payload, baseDir: baseDir)
+        return migrated.isEmpty ? legacy : migrated
+    }
+
+    static func removeSubtitles(
+        jobId: String,
+        baseDir: URL = lastingBaseDir,
+        legacyBaseDir: URL? = defaultBaseDir
+    ) {
         let safeId = jobId.replacingOccurrences(of: "/", with: "_")
-        let dir = baseDir
-            .appendingPathComponent("offline-subtitles", isDirectory: true)
-            .appendingPathComponent(safeId, isDirectory: true)
-        try? FileManager.default.removeItem(at: dir)
+        for root in [baseDir, legacyBaseDir].compactMap({ $0 }) {
+            let dir = root
+                .appendingPathComponent("offline-subtitles", isDirectory: true)
+                .appendingPathComponent(safeId, isDirectory: true)
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 
     static func seasonLabel(for anime: Anime) -> String {
@@ -97,7 +129,7 @@ enum OfflineDownloadMeta {
         return "Season 1"
     }
 
-    static func fetchAndSaveSubtitles(jobId: String, stream: StreamCandidate, baseDir: URL = defaultBaseDir) async {
+    static func fetchAndSaveSubtitles(jobId: String, stream: StreamCandidate, baseDir: URL = lastingBaseDir) async {
         var tracks = stream.subtitleTracks
         if tracks.isEmpty, let url = stream.subtitle {
             tracks = [SidecarSubtitle(url: url, label: "Subtitles")]

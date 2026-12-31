@@ -133,7 +133,10 @@ final class ScreenTests: XCTestCase {
 
     @MainActor
     func testWindowLayouts() async throws {
-        let library = Library()
+        let isolatedHomeCache = FileManager.default.temporaryDirectory
+            .appendingPathComponent("saizen-layout-home-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: isolatedHomeCache) }
+        let library = Library(homeCacheURL: isolatedHomeCache)
         let sample = [try JSONDecoder().decode(Anime.self, from: Data("""
         {"id":42,"title":{"romaji":"Sample"},"coverImage":{},"genres":["Adventure"],"synonyms":[],"episodes":12}
         """.utf8))]

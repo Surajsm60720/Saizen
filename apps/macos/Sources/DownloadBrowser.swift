@@ -85,7 +85,11 @@ struct DownloadBrowser: View {
                presenting: removal) { item in
             switch item {
             case .cancel(let job):
-                Button("Cancel download", role: .destructive) { downloads.coordinator.cancel(id: job.id); downloads.refresh() }
+                Button("Cancel download", role: .destructive) {
+                    OfflineDownloadMeta.removeSubtitles(jobId: job.id)
+                    downloads.coordinator.cancel(id: job.id)
+                    downloads.refresh()
+                }
                 Button("Keep downloading", role: .cancel) {}
             case .episode(let job):
                 Button("Delete", role: .destructive) { delete([job]) }

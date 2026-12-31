@@ -140,11 +140,16 @@ final class ScriptRunner {
     if keyboard.exists {
       for label in labels {
         let key = keyboard.buttons[label]
-        if key.exists {
+        if key.exists && key.isHittable {
           key.tap()
           return
         }
       }
+    }
+    if let searchFor = ElementFinder.findOnce(Target(text: "Search for", mode: .contains), in: app),
+       searchFor.isHittable || !searchFor.frame.isEmpty {
+      ElementFinder.tap(searchFor, app: app)
+      return
     }
     app.typeText("\n")
   }

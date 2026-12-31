@@ -45,7 +45,7 @@ screenshot about-restored
 # Staff
 swipe up
 tap contains:"Keiichirou Saitou"
-waitfor Credits 15
+waitfor contains:"Credits (" 15
 assert "Director, Animator"
 wait 2
 screenshot staff
