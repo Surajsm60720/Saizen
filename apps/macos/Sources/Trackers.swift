@@ -177,7 +177,7 @@ final class Trackers {
 
     private func reload() async {
         let providers = Provider.allCases.filter(signedIn.contains)
-        let failures = await withTaskGroup(of: String?.self) { group in
+        let failures = await withTaskGroup(of: (Provider, Error)?.self) { group in
             for provider in providers {
                 group.addTask { @MainActor in
                     do {
@@ -185,12 +185,23 @@ final class Trackers {
                         else { try await self.loadMAL() }
                         try await self.flush(provider)
                         return nil
-                    } catch { return provider.rawValue }
+                    } catch { return (provider, error) }
                 }
             }
-            return await group.reduce(into: [String]()) { if let name = $1 { $0.append(name) } }.sorted()
+            return await group.reduce(into: [(Provider, Error)]()) { if let failure = $1 { $0.append(failure) } }
         }
-        message = failures.isEmpty ? "Lists updated." : "Couldn’t sync \(failures.joined(separator: " and ")). Try again."
+        let ended = failures.filter { ($0.1 as? URLError)?.code == .userAuthenticationRequired }.map(\.0)
+        // Asks for a new sign-in. Episodes waiting to be sent stay queued for it.
+        signedIn.subtract(ended)
+        message = Self.summary(ended: ended, failed: failures.map(\.0).filter { !ended.contains($0) })
+    }
+
+    static func summary(ended: [Provider], failed: [Provider]) -> String {
+        func names(_ list: [Provider]) -> String { list.map(\.rawValue).sorted().joined(separator: " and ") }
+        var parts: [String] = []
+        if !ended.isEmpty { parts.append("Sign in to \(names(ended)) again to keep syncing.") }
+        if !failed.isEmpty { parts.append("Couldn’t reach \(names(failed)). Check your connection and try again.") }
+        return parts.isEmpty ? "Lists updated." : parts.joined(separator: " ")
     }
 
     private func token(_ provider: Provider) async throws -> String {
@@ -213,7 +224,12 @@ final class Trackers {
         request.setValue(provider == .aniList ? "application/json" : "application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode,
+        let code = (response as? HTTPURLResponse)?.statusCode
+        // AniList answers 400 for a token it no longer accepts.
+        if code == 401 || (provider == .aniList && code == 400 && String(decoding: data, as: UTF8.self).contains("Invalid token")) {
+            throw URLError(.userAuthenticationRequired)
+        }
+        guard let status = code,
               (200..<300).contains(status) || (method == "DELETE" && status == 404) else { throw URLError(.badServerResponse) }
         return data
     }

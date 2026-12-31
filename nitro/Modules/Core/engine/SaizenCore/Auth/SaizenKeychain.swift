@@ -7,7 +7,7 @@ public enum SaizenKeychain {
   /// Stands for "nothing here". Keychain ignores an update to empty data.
   static let cleared = "-"
 
-  private static func query(_ account: String) -> [String: Any] {
+  private static func query(_ account: String, _ service: String = service) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -27,36 +27,73 @@ public enum SaizenKeychain {
       kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     ]
     return quietly {
-      // Update in place. On a Mac, a newer build may not delete an item an older build made.
-      let status = SecItemUpdate(query(account) as CFDictionary, values as CFDictionary)
-      guard status == errSecItemNotFound else { return status }
-      return SecItemAdd(query(account).merging(values) { $1 } as CFDictionary, nil)
+      var status = errSecItemNotFound
+      for service in services {
+        let item = query(account, service)
+        // A Mac lets this build overwrite an item that only an older build can read, and the value
+        // is lost. Such an item is removed, or left alone and the next name is used.
+        let (found, _) = read(item)
+        if found == errSecSuccess {
+          status = SecItemUpdate(item as CFDictionary, values as CFDictionary)
+        } else {
+          if found != errSecItemNotFound { SecItemDelete(item as CFDictionary) }
+          status = SecItemAdd(item.merging(values) { $1 }.merging(access) { $1 } as CFDictionary, nil)
+        }
+        if status == errSecSuccess, read(item).1 == value { return status }
+        if status == errSecSuccess { status = errSecAuthFailed }
+      }
+      return status
     }
   }
 
   public static func get(account: String) -> String? {
-    var item = query(account)
-    item[kSecReturnData as String] = true
-    item[kSecMatchLimit as String] = kSecMatchLimitOne
+    quietly {
+      for service in services {
+        if let value = read(query(account, service)).1, value != cleared { return value }
+      }
+      return nil
+    }
+  }
+
+  private static func read(_ item: [String: Any]) -> (OSStatus, String?) {
+    let wanted = item.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 }
     var out: AnyObject?
-    let status = quietly { SecItemCopyMatching(item as CFDictionary, &out) }
-    guard status == errSecSuccess, let data = out as? Data,
-          let value = String(data: data, encoding: .utf8), value != cleared else { return nil }
-    return value
+    let status = SecItemCopyMatching(wanted as CFDictionary, &out)
+    return (status, (out as? Data).flatMap { String(data: $0, encoding: .utf8) })
   }
 
   public static func delete(account: String) {
-    let status = quietly { SecItemDelete(query(account) as CFDictionary) }
-    // When the item can't be removed, leave nothing readable in it.
-    if status != errSecSuccess, status != errSecItemNotFound { setStatus(cleared, account: account) }
+    quietly {
+      for service in services {
+        let item = query(account, service)
+        let status = SecItemDelete(item as CFDictionary)
+        // When the item can't be removed, leave nothing readable in it.
+        if status != errSecSuccess, status != errSecItemNotFound {
+          SecItemUpdate(item as CFDictionary, [kSecValueData as String: Data(cleared.utf8)] as CFDictionary)
+        }
+      }
+    }
   }
 
   #if os(macOS)
   private static let lock = NSLock()
+  /// The first name can be taken by an item that this build can neither read nor remove.
+  private static let services = [service] + (2...6).map { "\(service).\($0)" }
+
+  /// Lets every build signed by the same team open the item. macOS still keeps other teams' apps out.
+  /// The default allows only the app that saved it, which has locked later builds out.
+  private static var access: [String: Any] {
+    var access: SecAccess?
+    guard SecAccessCreate(service as CFString, nil, &access) == errSecSuccess, let access,
+          let rules = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationDecrypt) as? [SecACL] else { return [:] }
+    for rule in rules { SecACLSetContents(rule, nil, service as CFString, []) }
+    return [kSecAttrAccess as String: access]
+  }
 
   /// macOS asks for the login password when an item belongs to another build of the app. An item
   /// this build can't open counts as signed out, so nobody is asked for that password.
-  private static func quietly(_ work: () -> OSStatus) -> OSStatus {
+  @discardableResult
+  private static func quietly<T>(_ work: () -> T) -> T {
     lock.lock()
     defer { lock.unlock() }
     var allowed: DarwinBoolean = true
@@ -66,6 +103,10 @@ public enum SaizenKeychain {
     return work()
   }
   #else
-  private static func quietly(_ work: () -> OSStatus) -> OSStatus { work() }
+  private static let services = [service]
+  private static let access: [String: Any] = [:]
+
+  @discardableResult
+  private static func quietly<T>(_ work: () -> T) -> T { work() }
   #endif
 }

@@ -44,6 +44,14 @@ final class AuthorizationTests: XCTestCase {
     }
 
     @MainActor
+    func testSyncMessagesSayWhatToDo() {
+        XCTAssertEqual(Trackers.summary(ended: [], failed: []), "Lists updated.")
+        XCTAssertEqual(Trackers.summary(ended: [.mal, .aniList], failed: []), "Sign in to AniList and MyAnimeList again to keep syncing.")
+        XCTAssertEqual(Trackers.summary(ended: [.aniList], failed: [.mal]),
+                       "Sign in to AniList again to keep syncing. Couldn’t reach MyAnimeList. Check your connection and try again.")
+    }
+
+    @MainActor
     func testAniListAuthorizationCodeExchange() throws {
         let url = try Authorization.authorizationURL(.aniList, client: "123", state: "expected", verifier: "unused", hasCredential: true)
         let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)

@@ -128,7 +128,8 @@ final class Authorization: NSObject, ASWebAuthenticationPresentationContextProvi
 
     private static func token(from request: URLRequest) async throws -> AccountToken {
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.userAuthenticationRequired) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw URLError((400..<500).contains(status) && status != 429 ? .userAuthenticationRequired : .badServerResponse) }
         var token = try JSONDecoder().decode(AccountToken.self, from: data)
         guard !token.access_token.isEmpty else { throw URLError(.userAuthenticationRequired) }
         token.expiresAt = Date().addingTimeInterval(Double(token.expires_in ?? 3600))
