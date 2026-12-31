@@ -96,9 +96,40 @@ final class Trackers {
     private(set) var signedIn = Set(Provider.allCases.filter { AccountToken.read($0) != nil })
     private var aniWatching: [Anime] = []
     private var malWatching: [Anime] = []
+    private var aniAllMedia: [Anime] = []
+    private var malAllMedia: [Anime] = []
+    var onLoaded: (() -> Void)?
     var watching: [Anime] {
         let ids = Set(aniWatching.compactMap(\.idMal))
         return aniWatching + malWatching.filter { !ids.contains($0.idMal ?? 0) }
+    }
+    var allMedia: [Anime] {
+        let ids = Set(aniAllMedia.compactMap(\.idMal))
+        return aniAllMedia + malAllMedia.filter { !ids.contains($0.idMal ?? 0) }
+    }
+    var keptMedia: [Anime] {
+        allMedia.filter { anime in
+            !anime.isRestricted && entry(anime)?.status != .dropped
+        }
+    }
+    var allAniListIDs: Set<Int> { Set(aniEntries.keys.filter { $0 > 0 }) }
+    var allMalIDs: Set<Int> {
+        var out = Set(malEntries.keys.filter { $0 > 0 })
+        for anime in aniAllMedia { if let mal = anime.idMal, mal > 0 { out.insert(mal) } }
+        return out
+    }
+
+    static func deriveTopGenres(from media: [Anime], limit: Int = 3) -> [String] {
+        var counts: [String: Int] = [:]
+        for item in media where !item.isRestricted {
+            for genre in item.genres where genre.caseInsensitiveCompare("Hentai") != .orderedSame {
+                counts[genre, default: 0] += 1
+            }
+        }
+        return counts
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(limit)
+            .map(\.key)
     }
     private var aniEntries: [Int: ListEntry] = [:]
     private var entryIDs: [Int: Int] = [:]
@@ -157,9 +188,11 @@ final class Trackers {
             aniEntries = [:]
             entryIDs = [:]
             aniWatching = []
+            aniAllMedia = []
         } else {
             malEntries = [:]
             malWatching = []
+            malAllMedia = []
         }
         for i in pending.indices { pending[i].providers.remove(provider) }
         persist()
@@ -194,6 +227,7 @@ final class Trackers {
         // Asks for a new sign-in. Episodes waiting to be sent stay queued for it.
         signedIn.subtract(ended)
         message = Self.summary(ended: ended, failed: failures.map(\.0).filter { !ended.contains($0) })
+        onLoaded?()
     }
 
     static func summary(ended: [Provider], failed: [Provider]) -> String {
@@ -257,10 +291,12 @@ final class Trackers {
         aniEntries = [:]
         entryIDs = [:]
         aniWatching = []
+        aniAllMedia = []
         for row in lists.flatMap(\.entries) where !row.media.isRestricted {
             guard aniEntries[row.media.id] == nil else { continue }
             entryIDs[row.media.id] = row.id
             aniEntries[row.media.id] = ListEntry(status: row.status, progress: row.progress, score: Int(row.score.rounded()), rewatches: row.repeat)
+            aniAllMedia.append(row.media)
             if row.status == .current || row.status == .repeating { aniWatching.append(row.media) }
         }
     }
@@ -285,15 +321,20 @@ final class Trackers {
     func applyMAL(_ rows: [MAL.Row]) {
         var entries: [Int: ListEntry] = [:]
         var titles: [Anime] = []
+        var all: [Anime] = []
         for row in rows where entries[row.node.id] == nil {
             let status = row.list_status
             let state = status.is_rewatching == true ? ListStatus.repeating : ListStatus.allCases.first { $0.mal == status.status } ?? .planning
             entries[row.node.id] = ListEntry(status: state, progress: status.num_episodes_watched,
                                              score: status.score ?? 0, rewatches: status.num_times_rewatched ?? 0)
-            if state == .current || state == .repeating, let anime = row.node.anime { titles.append(anime) }
+            if let anime = row.node.anime {
+                all.append(anime)
+                if state == .current || state == .repeating { titles.append(anime) }
+            }
         }
         malEntries = entries
         malWatching = titles
+        malAllMedia = all
     }
 
     func watched(_ anime: Anime, episode: Int) {

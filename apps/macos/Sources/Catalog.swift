@@ -157,6 +157,82 @@ enum Catalog {
         return result.media.filter { !$0.isRestricted && $0.idMal != nil }
     }
 
+    static func genrePopular(genres: [String], excluding ids: Set<Int> = [], excludingMal: Set<Int> = []) async throws -> [Anime] {
+        guard !genres.isEmpty else { return [] }
+        let query = """
+        query($genres:[String]) {
+          Page(perPage:24) {
+            media(type:ANIME, isAdult:false, genre_in:$genres, sort:[POPULARITY_DESC]) { \(fields) isAdult }
+          }
+        }
+        """
+        let result: MediaPage = try await pageRequest(query: query, variables: ["genres": genres])
+        return Array(result.media.filter { anime in
+            !anime.isRestricted && !ids.contains(anime.id) && !(anime.idMal.map(excludingMal.contains) ?? false)
+        }.prefix(18))
+    }
+
+    private struct RelationsPage: Decodable {
+        struct Item: Decodable {
+            struct Connections: Decodable {
+                struct Edge: Decodable {
+                    let relationType: String
+                    let node: Anime?
+                }
+                let edges: [Edge]
+            }
+            let id: Int
+            let relations: Connections?
+        }
+        let media: [Item]
+    }
+
+    static func filterPrequelsSequels(
+        edges: [(relationType: String, node: Anime)],
+        excluding ids: Set<Int>,
+        excludingMal: Set<Int> = []
+    ) -> [Anime] {
+        var seen = Set<Int>()
+        var out: [Anime] = []
+        for edge in edges {
+            guard edge.relationType == "PREQUEL" || edge.relationType == "SEQUEL" else { continue }
+            let node = edge.node
+            guard !node.isRestricted, !node.isSourceMaterial,
+                  node.status != "NOT_YET_RELEASED",
+                  !ids.contains(node.id),
+                  !(node.idMal.map(excludingMal.contains) ?? false),
+                  seen.insert(node.id).inserted else { continue }
+            out.append(node)
+        }
+        return Array(out.prefix(18))
+    }
+
+    static func prequelsSequels(for ids: [Int], excluding onList: Set<Int>, excludingMal: Set<Int> = []) async throws -> [Anime] {
+        let valid = Array(Set(ids.filter { $0 > 0 })).prefix(40)
+        guard !valid.isEmpty else { return [] }
+        let query = """
+        query($ids:[Int]) {
+          Page(perPage:50) {
+            media(id_in:$ids, type:ANIME, isAdult:false) {
+              id
+              relations {
+                edges {
+                  relationType
+                  node { \(fields) isAdult status }
+                }
+              }
+            }
+          }
+        }
+        """
+        let result: RelationsPage = try await pageRequest(query: query, variables: ["ids": Array(valid)])
+        let edges = result.media.flatMap { $0.relations?.edges ?? [] }.compactMap { edge -> (String, Anime)? in
+            guard let node = edge.node else { return nil }
+            return (edge.relationType, node)
+        }
+        return filterPrequelsSequels(edges: edges, excluding: onList, excludingMal: excludingMal)
+    }
+
     static func searchPage(term: String, filters: SearchFilters, page: Int) async throws -> (items: [Anime], more: Bool) {
         var variables: [String: Any] = ["page": page]
         var arguments = ["type:ANIME", "isAdult:false"]

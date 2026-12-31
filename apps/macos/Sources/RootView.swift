@@ -110,7 +110,7 @@ struct RootView: View {
             get: { library.downloads.error != nil }, set: { if !$0 { library.downloads.error = nil } }
         )) { Button("OK") {} } message: { Text(library.downloads.error ?? "") }
         .task(id: library.homeReload) {
-            if library.trending.isEmpty || library.fallback { await library.loadHome() }
+            if library.trending.isEmpty || library.fallback || library.homeCached { await library.loadHome() }
         }
     }
 
@@ -205,6 +205,13 @@ struct Home: View {
                         }
                         .font(.ui(13))
                         .padding(.horizontal, Metrics.margin).padding(.top, 12)
+                    } else if library.homeCached && !Connectivity.shared.online {
+                        HStack(spacing: 10) {
+                            Image(systemName: "wifi.slash").foregroundStyle(Color.text2)
+                            Text("Showing your last saved Home while offline.").foregroundStyle(Color.text2)
+                        }
+                        .font(.ui(13))
+                        .padding(.horizontal, Metrics.margin).padding(.top, 12)
                     }
                     let resume = library.continueWatching
                     if showHistory && !resume.isEmpty {
@@ -229,6 +236,14 @@ struct Home: View {
                             rail(list.name, items: list.items)
                         }
                         if !showHistory { rail("Watching", items: library.trackers.watching) }
+                        rail("Prequels & sequels", items: library.prequelsSequels)
+                        if !library.topGenres.isEmpty && !library.genrePicks.isEmpty {
+                            let picked = Array(library.topGenres.prefix(2))
+                            rail("Because you watch \(picked.joined(separator: " & "))",
+                                 items: library.genrePicks,
+                                 sort: "POPULARITY_DESC",
+                                 genres: Set(picked))
+                        }
                     }
                     rail("Trending now", items: library.trending, sort: "TRENDING_DESC")
                     rail("Popular this season", items: library.popular, sort: "POPULARITY_DESC")
@@ -304,12 +319,13 @@ struct Home: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: featured.id)
     }
 
-    @ViewBuilder private func rail(_ title: String, items: [Anime], sort: String? = nil) -> some View {
+    @ViewBuilder private func rail(_ title: String, items: [Anime], sort: String? = nil, genres: Set<String> = []) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: title, accessory: sort == nil ? nil : "View more", action: sort.map { sort in {
                     var filters = SearchFilters()
                     filters.sort = sort
+                    filters.genres = genres
                     if title == "Popular this season" { filters.useCurrentSeason() }
                     library.browse(filters)
                 } })

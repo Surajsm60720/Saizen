@@ -24,6 +24,51 @@ enum Section: String, CaseIterable {
     }
 }
 
+struct HomeCache: Codable, Equatable {
+    var trending: [Anime] = []
+    var popular: [Anime] = []
+    var topRated: [Anime] = []
+    var topGenres: [String] = []
+    var genrePicks: [Anime] = []
+    var prequelsSequels: [Anime] = []
+    var savedAt: Date = Date()
+
+    static var defaultURL: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Saizen", isDirectory: true).appendingPathComponent("home-cache.json")
+    }
+
+    static func load(from url: URL = defaultURL) -> HomeCache? {
+        guard let data = try? Data(contentsOf: url), data.count <= 4_000_000,
+              var decoded = try? JSONDecoder().decode(HomeCache.self, from: data) else { return nil }
+        decoded.trending = decoded.trending.filter { !$0.isRestricted }
+        decoded.popular = decoded.popular.filter { !$0.isRestricted }
+        decoded.topRated = decoded.topRated.filter { !$0.isRestricted }
+        decoded.genrePicks = decoded.genrePicks.filter { !$0.isRestricted }
+        decoded.prequelsSequels = decoded.prequelsSequels.filter { !$0.isRestricted }
+        return decoded.trending.isEmpty ? nil : decoded
+    }
+
+    func save(to url: URL = defaultURL) {
+        let clean = HomeCache(
+            trending: trending.filter { !$0.isRestricted },
+            popular: popular.filter { !$0.isRestricted },
+            topRated: topRated.filter { !$0.isRestricted },
+            topGenres: topGenres,
+            genrePicks: genrePicks.filter { !$0.isRestricted },
+            prequelsSequels: prequelsSequels.filter { !$0.isRestricted },
+            savedAt: Date()
+        )
+        guard !clean.trending.isEmpty else { return }
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(clean), data.count <= 4_000_000 {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class Library {
@@ -54,6 +99,10 @@ final class Library {
     var appearance = Appearance()
     var trending: [Anime] = []
     var popular: [Anime] = []
+    var topGenres: [String] = []
+    var genrePicks: [Anime] = []
+    var prequelsSequels: [Anime] = []
+    var homeCached = false
     var results: [Anime] = []
     var homeError = false
     var fallback = false
@@ -133,10 +182,25 @@ final class Library {
         detail = anime
     }
 
-    init() {
+    private let homeCacheURL: URL
+
+    init(homeCacheURL: URL = HomeCache.defaultURL) {
+        self.homeCacheURL = homeCacheURL
         resetSearch()
+        if let cached = HomeCache.load(from: homeCacheURL) {
+            trending = cached.trending
+            popular = cached.popular
+            topRated = cached.topRated
+            topGenres = cached.topGenres
+            genrePicks = cached.genrePicks
+            prequelsSequels = cached.prequelsSequels
+            homeCached = true
+        }
         history.onCompletion = { [weak self] anime, episode in
             self?.trackers.watched(anime, episode: episode)
+        }
+        trackers.onLoaded = { [weak self] in
+            Task { @MainActor in await self?.loadPersonalization() }
         }
     }
 
@@ -240,26 +304,77 @@ final class Library {
 
     func loadHome() async {
         homeError = false
+        let hadCache = !trending.isEmpty && homeCached
         async let first = try? Catalog.fetch(.trending)
         async let second = try? Catalog.fetch(.seasonal)
         async let top = try? Catalog.fetch(.top)
         let (a, b) = await (first, second)
+        let c = await top
         guard !Task.isCancelled else { return }
-        trending = a ?? b ?? []
-        popular = a == nil ? [] : b ?? []
-        homeError = trending.isEmpty
-        topRated = await top ?? []
-        if homeError {
+        let fetchedTrending = a ?? b ?? []
+        if !fetchedTrending.isEmpty {
+            trending = fetchedTrending
+            popular = a == nil ? [] : b ?? []
+            if let c, !c.isEmpty { topRated = c }
+            fallback = false
+            homeCached = false
+            homeError = false
+            saveHomeCache()
+        } else {
             var filters = SearchFilters()
             filters.sort = "POPULARITY_DESC"
             let alternate = try? await Fallback.search("", filters: filters, page: 1)
             guard !Task.isCancelled else { return }
-            trending = alternate?.items ?? []
-            fallback = !trending.isEmpty
-            homeError = trending.isEmpty
-        } else {
-            fallback = false
+            if let items = alternate?.items, !items.isEmpty {
+                trending = items
+                fallback = true
+                homeCached = false
+                homeError = false
+            } else if hadCache || !trending.isEmpty {
+                homeCached = true
+                homeError = false
+            } else {
+                homeError = true
+            }
         }
+        await loadPersonalization()
+    }
+
+    func loadPersonalization() async {
+        guard !incognito, trackers.connected else {
+            if !trackers.connected {
+                topGenres = []
+                genrePicks = []
+                prequelsSequels = []
+            }
+            return
+        }
+        let kept = trackers.keptMedia
+        guard !kept.isEmpty else { return }
+        let genres = Trackers.deriveTopGenres(from: kept, limit: 3)
+        let onList = trackers.allAniListIDs
+        let onMal = trackers.allMalIDs
+        async let picks = try? Catalog.genrePopular(genres: genres, excluding: onList, excludingMal: onMal)
+        async let related = try? Catalog.prequelsSequels(for: kept.map(\.id), excluding: onList, excludingMal: onMal)
+        let (loadedPicks, loadedRelated) = await (picks, related)
+        guard !Task.isCancelled else { return }
+        if !genres.isEmpty { topGenres = genres }
+        if let loadedPicks, !loadedPicks.isEmpty { genrePicks = loadedPicks }
+        if let loadedRelated { prequelsSequels = loadedRelated }
+        saveHomeCache()
+    }
+
+    private func saveHomeCache() {
+        guard !trending.isEmpty else { return }
+        let existing = HomeCache.load(from: homeCacheURL)
+        HomeCache(
+            trending: trending,
+            popular: popular,
+            topRated: topRated,
+            topGenres: incognito ? (existing?.topGenres ?? []) : topGenres,
+            genrePicks: incognito ? (existing?.genrePicks ?? []) : genrePicks,
+            prequelsSequels: incognito ? (existing?.prequelsSequels ?? []) : prequelsSequels
+        ).save(to: homeCacheURL)
     }
 
     func browse(_ filters: SearchFilters) {
