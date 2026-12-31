@@ -207,6 +207,7 @@ final class Trackers {
         for i in pending.indices { pending[i].providers.remove(provider) }
         persist()
         message = ""
+        onLoaded?()
     }
 
     func refresh() {
@@ -218,7 +219,7 @@ final class Trackers {
         }
     }
 
-    private func reload() async {
+    private func reload(notify: Bool = true) async {
         let providers = Provider.allCases.filter(signedIn.contains)
         let failures = await withTaskGroup(of: (Provider, Error)?.self) { group in
             for provider in providers {
@@ -237,7 +238,7 @@ final class Trackers {
         // Asks for a new sign-in. Episodes waiting to be sent stay queued for it.
         signedIn.subtract(ended)
         message = Self.summary(ended: ended, failed: failures.map(\.0).filter { !ended.contains($0) })
-        onLoaded?()
+        if notify { onLoaded?() }
     }
 
     static func summary(ended: [Provider], failed: [Provider]) -> String {
@@ -430,7 +431,7 @@ final class Trackers {
         persist()
         if entry != nil {
             // Pull latest remote state first so concurrent website edits aren't silently clobbered.
-            await reload()
+            await reload(notify: false)
         }
         var errors: [String] = []
         var hadConflict = false

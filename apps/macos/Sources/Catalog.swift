@@ -244,8 +244,25 @@ enum Catalog {
         return Array(out.prefix(18))
     }
 
+    enum CatalogError: Error, Equatable {
+        case rateLimited
+        case badResponse(Int)
+    }
+
+    static func orderedUniqueIDs(_ ids: [Int], limit: Int = 40) -> [Int] {
+        var seen = Set<Int>()
+        var out: [Int] = []
+        for id in ids where id > 0 {
+            if seen.insert(id).inserted {
+                out.append(id)
+                if out.count == limit { break }
+            }
+        }
+        return out
+    }
+
     static func prequelsSequels(for ids: [Int], excluding onList: Set<Int>, excludingMal: Set<Int> = []) async throws -> [Anime] {
-        let valid = Array(Set(ids.filter { $0 > 0 })).prefix(40)
+        let valid = orderedUniqueIDs(ids, limit: 40)
         guard !valid.isEmpty else { return [] }
         let query = """
         query($ids:[Int]) {
@@ -262,8 +279,10 @@ enum Catalog {
           }
         }
         """
-        let result: RelationsPage = try await pageRequest(query: query, variables: ["ids": Array(valid)])
-        let edges = result.media.flatMap { $0.relations?.edges ?? [] }.compactMap { edge -> (String, Anime)? in
+        let result: RelationsPage = try await pageRequest(query: query, variables: ["ids": valid])
+        let order = Dictionary(uniqueKeysWithValues: valid.enumerated().map { ($0.element, $0.offset) })
+        let sortedMedia = result.media.sorted { (order[$0.id] ?? Int.max) < (order[$1.id] ?? Int.max) }
+        let edges = sortedMedia.flatMap { $0.relations?.edges ?? [] }.compactMap { edge -> (String, Anime)? in
             guard let node = edge.node else { return nil }
             return (edge.relationType, node)
         }
@@ -338,7 +357,9 @@ enum Catalog {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 429 { throw CatalogError.rateLimited }
+        guard code == 200 else { throw CatalogError.badResponse(code) }
         return try JSONDecoder().decode(Result<Payload>.self, from: data).data
     }
 }

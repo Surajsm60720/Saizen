@@ -41,6 +41,46 @@ class Handler(BaseHTTPRequestHandler):
             status, data = 503, b'Unavailable'
         elif name == 'slow':
             time.sleep(0.4)
+        elif name in ('healthy-stream', 'slow-stream', 'dead-stream'):
+            total = len(video)
+            start, end, is_range = 0, total - 1, False
+            rng = self.headers.get('Range')
+            if rng and rng.startswith('bytes='):
+                is_range = True
+                spec = rng[6:].split('-', 1)
+                if spec[0]:
+                    start = max(0, min(total - 1, int(spec[0])))
+                if len(spec) > 1 and spec[1]:
+                    end = max(start, min(total - 1, int(spec[1])))
+            chunk = video[start:end + 1]
+            self.send_response(206 if is_range else 200)
+            self.send_header('Content-Type', 'video/mp4')
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(len(chunk)))
+            if is_range:
+                self.send_header('Content-Range', f'bytes {start}-{end}/{total}')
+            self.end_headers()
+            try:
+                if name == 'healthy-stream':
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                elif name == 'slow-stream':
+                    step = 32768
+                    for i in range(0, len(chunk), step):
+                        self.wfile.write(chunk[i:i + step])
+                        self.wfile.flush()
+                        time.sleep(0.06)
+                elif name == 'dead-stream':
+                    cutoff = max(65536, total // 5)
+                    if start < cutoff:
+                        allowed = max(0, min(len(chunk), cutoff - start))
+                        self.wfile.write(chunk[:allowed])
+                        self.wfile.flush()
+                    # Hold the connection open without sending further bytes to simulate a dead stream.
+                    time.sleep(20)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(data)))

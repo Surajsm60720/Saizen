@@ -67,6 +67,18 @@ struct HomeCache: Codable, Equatable {
             try? data.write(to: url, options: .atomic)
         }
     }
+
+    static func clearPersonalization(at url: URL = defaultURL) {
+        guard let existing = load(from: url) else { return }
+        HomeCache(
+            trending: existing.trending,
+            popular: existing.popular,
+            topRated: existing.topRated,
+            topGenres: [],
+            genrePicks: [],
+            prequelsSequels: []
+        ).save(to: url)
+    }
 }
 
 @MainActor
@@ -263,6 +275,7 @@ final class Library {
     }
 
     private let homeCacheURL: URL
+    private var personalizationGeneration = 0
 
     init(homeCacheURL: URL = HomeCache.defaultURL) {
         self.homeCacheURL = homeCacheURL
@@ -466,27 +479,60 @@ final class Library {
     }
 
     func loadPersonalization() async {
+        personalizationGeneration += 1
+        let generation = personalizationGeneration
         guard !incognito, trackers.connected else {
             if !trackers.connected {
                 topGenres = []
                 genrePicks = []
                 prequelsSequels = []
+                HomeCache.clearPersonalization(at: homeCacheURL)
             }
             return
         }
         let kept = trackers.keptMedia
-        guard !kept.isEmpty else { return }
+        guard !kept.isEmpty else {
+            topGenres = []
+            genrePicks = []
+            prequelsSequels = []
+            HomeCache.clearPersonalization(at: homeCacheURL)
+            return
+        }
         let genres = Trackers.deriveTopGenres(from: kept, limit: 3)
         let onList = trackers.allAniListIDs
         let onMal = trackers.allMalIDs
+        let orderedSeedIDs = Self.prioritizedSuggestionSeedIDs(from: kept, trackers: trackers)
         async let picks = try? Catalog.genrePopular(genres: genres, excluding: onList, excludingMal: onMal)
-        async let related = try? Catalog.prequelsSequels(for: kept.map(\.id), excluding: onList, excludingMal: onMal)
+        async let related = try? Catalog.prequelsSequels(for: orderedSeedIDs, excluding: onList, excludingMal: onMal)
         let (loadedPicks, loadedRelated) = await (picks, related)
-        guard !Task.isCancelled else { return }
-        if !genres.isEmpty { topGenres = genres }
-        if let loadedPicks, !loadedPicks.isEmpty { genrePicks = loadedPicks }
+        guard !Task.isCancelled, generation == personalizationGeneration, !incognito, trackers.connected else { return }
+        topGenres = genres
+        if genres.isEmpty {
+            genrePicks = []
+        } else if let loadedPicks {
+            genrePicks = loadedPicks
+        }
         if let loadedRelated { prequelsSequels = loadedRelated }
         saveHomeCache()
+    }
+
+    /// Stable, sensible seed order for Prequels & Sequels: watching/repeating first, then highest scored, then ID.
+    static func prioritizedSuggestionSeedIDs(from media: [Anime], trackers: Trackers) -> [Int] {
+        func priority(_ anime: Anime) -> (Int, Int, Int) {
+            let entry = trackers.entry(anime)
+            let bucket: Int
+            switch entry?.status {
+            case .current, .repeating: bucket = 0
+            case .completed: bucket = 1
+            case .paused: bucket = 2
+            case .planning: bucket = 3
+            default: bucket = 4
+            }
+            let score = entry?.score ?? 0
+            return (bucket, -score, anime.id)
+        }
+        let sorted = media.filter { $0.id > 0 }.sorted { priority($0) < priority($1) }
+        return Catalog.orderedUniqueIDs(sorted.map(\.id), limit: 40)
     }
 
     private func saveHomeCache() {

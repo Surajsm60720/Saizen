@@ -157,4 +157,70 @@ final class HomeSearchTests: XCTestCase {
         XCTAssertEqual(batch.lastPage, 3)
         XCTAssertTrue(batch.more)
     }
+
+    func testPrequelsSequelsSeedOrderIsStableAndDeterministic() throws {
+        let trackers = Trackers()
+        let rowsJSON = (1...50).map { i in
+            let status = i % 3 == 0 ? "watching" : (i % 2 == 0 ? "completed" : "plan_to_watch")
+            let score = (i % 10) + 1
+            return """
+            {
+              "node": { "id": \(i), "title": "Show \(i)", "num_episodes": 12, "nsfw": "white", "status": "finished_airing" },
+              "list_status": { "status": "\(status)", "num_episodes_watched": 4, "score": \(score) }
+            }
+            """
+        }.joined(separator: ",")
+        let mal = try JSONDecoder().decode(Trackers.MAL.self, from: Data("""
+        {"data":[\(rowsJSON)],"paging":{"next":null}}
+        """.utf8))
+        trackers.applyMAL(mal.data)
+
+        let media = (1...50).map { sampleAnime(id: $0, idMal: $0, title: "Show \($0)") }
+        let first = Library.prioritizedSuggestionSeedIDs(from: media, trackers: trackers)
+        XCTAssertEqual(first.count, 40)
+        // Must be identical across shuffled inputs
+        for _ in 0..<5 {
+            let next = Library.prioritizedSuggestionSeedIDs(from: media.shuffled(), trackers: trackers)
+            XCTAssertEqual(next, first)
+        }
+        // Watching shows (divisible by 3) must come before completed/plan_to_watch
+        XCTAssertEqual(first.first, 9) // watching (divisible by 3) with highest score 10
+    }
+
+    func testSignOutClearsSavedSuggestionsFromMemoryAndDisk() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("home-cache.json")
+
+        let a = sampleAnime(id: 154587, title: "Frieren", genres: ["Fantasy"])
+        let b = sampleAnime(id: 21, title: "One Piece", genres: ["Adventure"])
+        HomeCache(
+            trending: [a],
+            popular: [b],
+            topRated: [a],
+            topGenres: ["Fantasy", "Adventure"],
+            genrePicks: [b],
+            prequelsSequels: [a]
+        ).save(to: url)
+
+        let library = Library(homeCacheURL: url)
+        XCTAssertEqual(library.topGenres, ["Fantasy", "Adventure"])
+        XCTAssertEqual(library.genrePicks.map(\.id), [21])
+        XCTAssertEqual(library.prequelsSequels.map(\.id), [154587])
+
+        // Disconnect triggers personalization cleanup in memory and on disk
+        library.trackers.disconnect(.aniList)
+        await library.loadPersonalization()
+
+        XCTAssertTrue(library.topGenres.isEmpty)
+        XCTAssertTrue(library.genrePicks.isEmpty)
+        XCTAssertTrue(library.prequelsSequels.isEmpty)
+
+        let disk = try XCTUnwrap(HomeCache.load(from: url))
+        XCTAssertEqual(disk.trending.map(\.id), [154587], "Public Home rails stay cached")
+        XCTAssertTrue(disk.topGenres.isEmpty)
+        XCTAssertTrue(disk.genrePicks.isEmpty)
+        XCTAssertTrue(disk.prequelsSequels.isEmpty)
+    }
 }

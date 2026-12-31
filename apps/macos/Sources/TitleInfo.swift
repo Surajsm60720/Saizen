@@ -66,21 +66,48 @@ struct TitleInfo: Codable {
         return response.Media
     }
 
-    private struct RelationHopResult: Decodable {
-        struct MediaNode: Decodable { let relations: Edges<Relation> }
-        let Media: MediaNode
+    private struct RelationBatchResult: Decodable {
+        struct PageNode: Decodable {
+            struct MediaNode: Decodable {
+                let id: Int
+                let relations: Edges<Relation>?
+            }
+            let media: [MediaNode]
+        }
+        let Page: PageNode
     }
 
-    static func loadRelationsOnly(_ id: Int) async throws -> [Relation] {
+    static func loadRelationsBatch(_ ids: [Int]) async throws -> [Int: [Relation]] {
+        let batch = Array(ids.prefix(50))
+        guard !batch.isEmpty else { return [:] }
         let query = """
-        query($id:Int) {
-          Media(id:$id,type:ANIME,isAdult:false) {
-            relations { edges { relationType node { \(Catalog.fields) season isAdult } } }
+        query($ids:[Int]) {
+          Page(perPage:50) {
+            media(id_in:$ids,type:ANIME,isAdult:false) {
+              id
+              relations { edges { relationType node { \(Catalog.fields) season isAdult } } }
+            }
           }
         }
         """
-        let response: RelationHopResult = try await Catalog.request(query: query, variables: ["id": id])
-        return response.Media.relations.edges
+        let response: RelationBatchResult = try await Catalog.request(query: query, variables: ["ids": batch])
+        var out: [Int: [Relation]] = [:]
+        for item in response.Page.media {
+            out[item.id] = item.relations?.edges ?? []
+        }
+        return out
+    }
+
+    static func loadRelationsOnly(_ id: Int) async throws -> [Relation] {
+        let batch = try await loadRelationsBatch([id])
+        return batch[id] ?? []
+    }
+
+    @MainActor private static var franchiseCache: [Int: (savedAt: Date, items: [Anime])] = [:]
+    static let franchiseCacheTTL: TimeInterval = 24 * 3600
+
+    @MainActor static func clearFranchiseCache() {
+        franchiseCache.removeAll()
     }
 
     private static func seasonOrder(_ season: String?) -> Int {
@@ -105,47 +132,121 @@ struct TitleInfo: Codable {
         }
     }
 
-    /// Walks story relations across the whole franchise (bounded BFS) and orders by release date.
+    /// Walks story relations across the whole franchise (level-by-level batched BFS) and orders by release date.
+    /// Reuses a recent saved result when available, and stops immediately on HTTP 429 while keeping found titles.
     static func loadFranchise(
         root: Anime,
         seedEdges: [Relation],
         maxNodes: Int = 24,
         maxDepth: Int = 4,
+        cacheDir: URL? = nil,
+        useCache: Bool = true,
+        fetchBatch: (([Int]) async throws -> [Int: [Relation]])? = nil,
         fetchRelations: ((Int) async throws -> [Relation])? = nil
     ) async -> [Anime] {
-        let loader = fetchRelations ?? { id in try await loadRelationsOnly(id) }
+        await loadFranchiseWithStatus(
+            root: root,
+            seedEdges: seedEdges,
+            maxNodes: maxNodes,
+            maxDepth: maxDepth,
+            cacheDir: cacheDir,
+            useCache: useCache,
+            fetchBatch: fetchBatch,
+            fetchRelations: fetchRelations
+        ).items
+    }
+
+    static func loadFranchiseWithStatus(
+        root: Anime,
+        seedEdges: [Relation],
+        maxNodes: Int = 24,
+        maxDepth: Int = 4,
+        cacheDir: URL? = nil,
+        useCache: Bool = true,
+        fetchBatch: (([Int]) async throws -> [Int: [Relation]])? = nil,
+        fetchRelations: ((Int) async throws -> [Relation])? = nil
+    ) async -> (items: [Anime], complete: Bool) {
+        let customFetcher = fetchBatch != nil || fetchRelations != nil
+        if useCache && !customFetcher {
+            let now = Date()
+            if let hit = await MainActor.run(body: { franchiseCache[root.id] }),
+               now.timeIntervalSince(hit.savedAt) < franchiseCacheTTL, !hit.items.isEmpty {
+                return (hit.items, true)
+            }
+            if let saved = TitleDetailCache.load(id: root.id, dir: cacheDir ?? TitleDetailCache.defaultDir),
+               saved.isFranchiseFresh(now: now), !saved.franchise.isEmpty {
+                await MainActor.run { franchiseCache[root.id] = (saved.franchiseSavedAt ?? now, saved.franchise) }
+                return (saved.franchise, true)
+            }
+        }
+
+        let batchLoader: ([Int]) async throws -> [Int: [Relation]] = { ids in
+            if let fetchBatch { return try await fetchBatch(ids) }
+            if let fetchRelations {
+                var out: [Int: [Relation]] = [:]
+                for id in ids {
+                    out[id] = try await fetchRelations(id)
+                }
+                return out
+            }
+            return try await loadRelationsBatch(ids)
+        }
+
         var discovered: [Int: Anime] = [root.id: root]
         var expanded: Set<Int> = [root.id]
-        var frontier: [(id: Int, depth: Int)] = []
+        var frontier: [Int] = []
 
-        func ingest(_ edges: [Relation], nextDepth: Int) {
+        func ingest(_ edges: [Relation], into next: inout [Int]) {
             for edge in edges where storyRelationTypes.contains(edge.relationType) {
                 guard let node = edge.node, !node.isRestricted, !node.isSourceMaterial else { continue }
                 if discovered[node.id] == nil {
                     guard discovered.count < maxNodes else { continue }
                     discovered[node.id] = node
-                    if nextDepth <= maxDepth {
-                        frontier.append((node.id, nextDepth))
-                    }
+                    next.append(node.id)
                 }
             }
         }
 
-        ingest(seedEdges, nextDepth: 1)
+        ingest(seedEdges, into: &frontier)
 
-        var cursor = 0
-        while cursor < frontier.count && discovered.count < maxNodes {
-            let current = frontier[cursor]
-            cursor += 1
-            guard !expanded.contains(current.id), current.depth < maxDepth else { continue }
-            expanded.insert(current.id)
-            if Task.isCancelled { break }
-            if let edges = try? await loader(current.id) {
-                ingest(edges, nextDepth: current.depth + 1)
+        var incomplete = false
+        var depth = 1
+        while !frontier.isEmpty && depth < maxDepth && discovered.count < maxNodes {
+            if Task.isCancelled {
+                incomplete = true
+                break
             }
+            var batch: [Int] = []
+            for id in frontier where !expanded.contains(id) {
+                expanded.insert(id)
+                batch.append(id)
+            }
+            if batch.isEmpty { break }
+
+            let responses: [Int: [Relation]]
+            do {
+                responses = try await batchLoader(batch)
+            } catch {
+                incomplete = true
+                break
+            }
+
+            var nextFrontier: [Int] = []
+            for id in batch {
+                if let edges = responses[id] {
+                    ingest(edges, into: &nextFrontier)
+                }
+            }
+            frontier = nextFrontier
+            depth += 1
         }
 
-        return releaseOrdered(Array(discovered.values))
+        let ordered = releaseOrdered(Array(discovered.values))
+        let complete = !incomplete && !Task.isCancelled
+        if useCache && !customFetcher && complete && !ordered.isEmpty {
+            await MainActor.run { franchiseCache[root.id] = (Date(), ordered) }
+        }
+        return (ordered, complete)
     }
 
     func people(_ group: String) -> [Person] {
@@ -185,6 +286,12 @@ struct TitleDetailCache: Codable {
     var episodeInfo: EpisodeInfo?
     var franchise: [Anime]
     var themes: ThemeNames.Themes?
+    var franchiseSavedAt: Date? = nil
+
+    func isFranchiseFresh(now: Date = Date(), ttl: TimeInterval = TitleInfo.franchiseCacheTTL) -> Bool {
+        guard !franchise.isEmpty, let franchiseSavedAt else { return false }
+        return now.timeIntervalSince(franchiseSavedAt) < ttl
+    }
 
     static var defaultDir: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first

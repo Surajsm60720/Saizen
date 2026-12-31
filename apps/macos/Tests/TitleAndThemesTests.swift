@@ -47,6 +47,60 @@ final class TitleAndThemesTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.id), [1, 3, 2, 4])
     }
 
+    func testFranchiseBatchesEachLevelReusesCacheAndStopsOn429() async throws {
+        let s1 = show(id: 101, title: "S1", year: 2013, season: "SPRING")
+        let s2 = show(id: 102, title: "S2", year: 2017, season: "SPRING")
+        let ova = show(id: 103, title: "OVA", year: 2014, season: "FALL")
+        let s3 = show(id: 104, title: "S3", year: 2018, season: "SUMMER")
+        let s4 = show(id: 105, title: "S4", year: 2020, season: "WINTER")
+
+        let graph: [Int: [TitleInfo.Relation]] = [
+            102: [.init(relationType: "SEQUEL", node: s3)],
+            103: [.init(relationType: "PARENT", node: s1)],
+            104: [.init(relationType: "SEQUEL", node: s4)],
+            105: [.init(relationType: "PREQUEL", node: s3)]
+        ]
+
+        var batches: [[Int]] = []
+        let ordered = await TitleInfo.loadFranchise(
+            root: s1,
+            seedEdges: [.init(relationType: "SEQUEL", node: s2), .init(relationType: "SIDE_STORY", node: ova)],
+            useCache: false,
+            fetchBatch: { ids in
+                batches.append(ids)
+                return Dictionary(uniqueKeysWithValues: ids.map { ($0, graph[$0] ?? []) })
+            }
+        )
+        // Level 1 ([102, 103]) in 1 batched request, Level 2 ([104]) in 1 batched request, Level 3 ([105]) in 1 batched request.
+        XCTAssertEqual(batches, [[102, 103], [104], [105]])
+        XCTAssertEqual(ordered.map(\.id), [101, 103, 102, 104, 105])
+
+        // 429 on level 2 stops further requests while keeping what was already found
+        var rateLimitedBatches: [[Int]] = []
+        let partial = await TitleInfo.loadFranchise(
+            root: s1,
+            seedEdges: [.init(relationType: "SEQUEL", node: s2), .init(relationType: "SIDE_STORY", node: ova)],
+            useCache: false,
+            fetchBatch: { ids in
+                rateLimitedBatches.append(ids)
+                if rateLimitedBatches.count == 2 { throw Catalog.CatalogError.rateLimited }
+                return Dictionary(uniqueKeysWithValues: ids.map { ($0, graph[$0] ?? []) })
+            }
+        )
+        XCTAssertEqual(rateLimitedBatches.count, 2)
+        XCTAssertEqual(partial.map(\.id), [101, 103, 102, 104])
+
+        // Recent saved TitleDetailCache is reused without making network requests
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        TitleInfo.clearFranchiseCache()
+        TitleDetailCache(info: nil, episodeInfo: nil, franchise: ordered, themes: nil, franchiseSavedAt: Date()).save(id: s1.id, dir: dir)
+        let reused = await TitleInfo.loadFranchise(root: s1, seedEdges: [], cacheDir: dir, useCache: true)
+        XCTAssertEqual(reused.map(\.id), ordered.map(\.id))
+        TitleInfo.clearFranchiseCache()
+    }
+
     func testTitleDetailCacheRoundTrip() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

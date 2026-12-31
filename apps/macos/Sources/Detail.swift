@@ -14,6 +14,7 @@ struct Detail: View {
     @State private var liveAnime: Anime?
     @State private var episodeInfo: EpisodeInfo?
     @State private var franchise: [Anime] = []
+    @State private var franchiseSavedAt: Date?
     @State private var themes: ThemeNames.Themes?
     @State private var showAll = false
     @State private var copied = ""
@@ -76,7 +77,10 @@ struct Detail: View {
             if info == nil, let cached = TitleDetailCache.load(id: anime.id) {
                 info = cached.info
                 if episodeInfo == nil { episodeInfo = cached.episodeInfo }
-                if franchise.isEmpty { franchise = cached.franchise }
+                if franchise.isEmpty {
+                    franchise = cached.franchise
+                    franchiseSavedAt = cached.franchiseSavedAt
+                }
                 if themes == nil { themes = cached.themes }
             }
             if !library.incognito && !anime.isRestricted {
@@ -91,12 +95,14 @@ struct Detail: View {
             do {
                 let loaded = try await TitleInfo.load(anime.id)
                 info = loaded
-                if franchise.isEmpty { franchise = loaded.watchOrder(anime) }
-                let fullFranchise = await TitleInfo.loadFranchise(root: anime, seedEdges: loaded.relations.edges)
+                if franchise.isEmpty { franchise = loaded.watchOrder(currentAnime) }
+                let result = await TitleInfo.loadFranchiseWithStatus(root: currentAnime, seedEdges: loaded.relations.edges)
                 if !Task.isCancelled {
-                    franchise = fullFranchise
+                    franchise = result.items
+                    if result.complete { franchiseSavedAt = Date() }
                     if !library.incognito && !anime.isRestricted {
-                        TitleDetailCache(info: loaded, episodeInfo: episodeInfo, franchise: fullFranchise, themes: themes).save(id: anime.id)
+                        TitleDetailCache(info: loaded, episodeInfo: episodeInfo, franchise: result.items,
+                                         themes: themes, franchiseSavedAt: franchiseSavedAt).save(id: anime.id)
                     }
                 }
             } catch {
@@ -108,7 +114,8 @@ struct Detail: View {
             if let loaded = await EpisodeInfo.load(anime.id) {
                 episodeInfo = loaded
                 if !library.incognito && !anime.isRestricted {
-                    TitleDetailCache(info: info, episodeInfo: loaded, franchise: franchise, themes: themes).save(id: anime.id)
+                    TitleDetailCache(info: info, episodeInfo: loaded, franchise: franchise,
+                                     themes: themes, franchiseSavedAt: franchiseSavedAt).save(id: anime.id)
                 }
             }
         }
@@ -117,7 +124,8 @@ struct Detail: View {
             if let loaded = await ThemeNames.load(anilistId: anime.id > 0 ? anime.id : nil, malId: anime.idMal) {
                 themes = loaded
                 if !library.incognito && !anime.isRestricted {
-                    TitleDetailCache(info: info, episodeInfo: episodeInfo, franchise: franchise, themes: loaded).save(id: anime.id)
+                    TitleDetailCache(info: info, episodeInfo: episodeInfo, franchise: franchise,
+                                     themes: loaded, franchiseSavedAt: franchiseSavedAt).save(id: anime.id)
                 }
             }
         }

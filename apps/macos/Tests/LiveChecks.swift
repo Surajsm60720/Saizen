@@ -47,6 +47,30 @@ final class LiveChecks: XCTestCase {
         XCTAssertEqual(upcomingByID.status, "NOT_YET_RELEASED")
         XCTAssertEqual(upcomingByID.episodeCount, 0)
         XCTAssertFalse(upcomingByID.isEpisodeAired(1))
+
+        // Live franchise batching counts for Attack on Titan (16498) and Frieren (154587)
+        for id in [16498, 154587] {
+            let root = try await Catalog.byID(id)
+            let info = try await TitleInfo.load(id)
+            var batchedRequests = 0
+            var expandedNodes = 0
+            let franchise = await TitleInfo.loadFranchise(
+                root: root,
+                seedEdges: info.relations.edges,
+                useCache: false,
+                fetchBatch: { ids in
+                    batchedRequests += 1
+                    expandedNodes += ids.count
+                    return try await TitleInfo.loadRelationsBatch(ids)
+                }
+            )
+            print("FRANCHISE_COUNTS id=\(id) batchedRequests=\(batchedRequests) oldPerNodeRequests=\(expandedNodes) titles=\(franchise.count) ids=\(franchise.map(\.id))")
+            XCTAssertFalse(franchise.isEmpty)
+            XCTAssertLessThanOrEqual(batchedRequests, 3)
+            if id == 16498 {
+                XCTAssertLessThan(batchedRequests, expandedNodes, "Batched AoT traversal should use far fewer requests than per-node")
+            }
+        }
     }
 
     /// Test all, on two sources installed only for this check in the tests' own sandbox.

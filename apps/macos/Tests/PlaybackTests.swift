@@ -41,6 +41,59 @@ final class PlaybackTests: XCTestCase {
     }
 
     @MainActor
+    func testStallRecoveryLeavesSlowStreamAloneKeepsPausedAndSwitchesDeadStream() async throws {
+        let value = ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"] ?? ""
+        try XCTSkipIf(value.isEmpty, "No loopback fixture configured")
+        let port = try XCTUnwrap(UInt16(value))
+        let anime = try JSONDecoder().decode(Anime.self, from: Data("""
+        {"id":42,"title":{"romaji":"Stall Test"},"coverImage":{},"genres":[],"synonyms":[],"episodes":1}
+        """.utf8))
+
+        let slowSource = StreamCandidate(url: URL(string: "http://127.0.0.1:\(port)/slow-stream")!, moduleId: "slow-mod", kind: .mp4)
+        let backupSource = StreamCandidate(url: URL(string: "http://127.0.0.1:\(port)/healthy-stream")!, moduleId: "backup-mod", kind: .mp4)
+        let deadSource = StreamCandidate(url: URL(string: "http://127.0.0.1:\(port)/dead-stream")!, moduleId: "dead-mod", kind: .mp4)
+
+        // 1. Slow stream that is still loading is left alone and never jumps backward
+        let slowPlayback = Playback(anime: anime, episode: 1, history: History(defaults: nil))
+        defer { slowPlayback.stop() }
+        slowPlayback.stallCheckInterval = .milliseconds(400)
+        slowPlayback.maxStalledChecks = 2
+        slowPlayback.player.isMuted = true
+        slowPlayback.play(slowSource, alternatives: [slowSource, backupSource])
+
+        try await waitUntil(timeout: 8) { slowPlayback.player.currentTime().seconds > 0.4 }
+        let t1 = slowPlayback.player.currentTime().seconds
+        try await Task.sleep(for: .milliseconds(900))
+        let t2 = slowPlayback.player.currentTime().seconds
+        XCTAssertEqual(slowPlayback.current?.moduleId, "slow-mod", "Slow stream still loading must not be dropped")
+        XCTAssertTrue(slowPlayback.failedSources.isEmpty)
+        XCTAssertGreaterThanOrEqual(t2, t1 - 0.1, "Playback must not jump backward")
+
+        // 2. Paused video stays paused even if a stall notification fires
+        slowPlayback.togglePlay()
+        XCTAssertEqual(slowPlayback.player.timeControlStatus, .paused)
+        if let item = slowPlayback.player.currentItem {
+            NotificationCenter.default.post(name: AVPlayerItem.playbackStalledNotification, object: item)
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(slowPlayback.player.timeControlStatus, .paused, "Paused video must stay paused")
+        slowPlayback.stop()
+
+        // 3. Dead stream (stops sending bytes mid-playback) moves to backup source at the same position
+        let deadPlayback = Playback(anime: anime, episode: 1, history: History(defaults: nil))
+        defer { deadPlayback.stop() }
+        deadPlayback.stallCheckInterval = .milliseconds(400)
+        deadPlayback.maxStalledChecks = 2
+        deadPlayback.player.isMuted = true
+        deadPlayback.play(deadSource, alternatives: [deadSource, backupSource])
+
+        try await waitUntil(timeout: 8) { deadPlayback.loaded && deadPlayback.player.currentTime().seconds > 0.2 }
+        try await waitUntil(timeout: 12) { deadPlayback.current?.moduleId == "backup-mod" }
+        XCTAssertTrue(deadPlayback.failedSources.contains(deadSource))
+        try await waitUntil(timeout: 8) { deadPlayback.loaded && deadPlayback.player.currentTime().seconds > 0.2 }
+    }
+
+    @MainActor
     private func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {

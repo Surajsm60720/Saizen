@@ -32,7 +32,11 @@ final class Playback {
     private var endObserver: NSObjectProtocol?
     private var stallObserver: NSObjectProtocol?
     private var stallTask: Task<Void, Never>?
+    private var stallTaskToken = UUID()
     private var stallAttempts = 0
+    private var userPaused = false
+    var stallCheckInterval: Duration = .seconds(5)
+    var maxStalledChecks: Int = 3
     private var failed: [StreamCandidate] = []
     private var pendingResume: Double
     private var lastSave = Date.distantPast
@@ -105,15 +109,26 @@ final class Playback {
         }
     }
 
+    private static func isAllowedLocalTestURL(_ url: URL) -> Bool {
+        #if DEBUG
+        return url.scheme?.lowercased() == "http" && url.host == "127.0.0.1"
+        #else
+        return false
+        #endif
+    }
+
     func play(_ stream: StreamCandidate, alternatives: [StreamCandidate]? = nil) {
-        guard stream.url.isFileURL || stream.isDirectVideo else {
+        guard stream.url.isFileURL || stream.isDirectVideo || Self.isAllowedLocalTestURL(stream.url) else {
             error = "Choose a direct video stream."
             return
         }
-        if let alternatives { candidates = alternatives.filter { $0.url.isFileURL || $0.isDirectVideo } }
+        if let alternatives {
+            candidates = alternatives.filter { $0.url.isFileURL || $0.isDirectVideo || Self.isAllowedLocalTestURL($0.url) }
+        }
         detach()
         error = nil
         ended = false
+        userPaused = false
         current = stream
         loaded = false
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
@@ -147,7 +162,7 @@ final class Playback {
                 guard let self else { return }
                 self.isPlaying = status != .paused
                 self.waiting = status == .waitingToPlayAtSpecifiedRate
-                if status == .waitingToPlayAtSpecifiedRate, self.loaded, !self.ended, let current = self.current, !current.url.isFileURL {
+                if status == .waitingToPlayAtSpecifiedRate, self.loaded, !self.ended, !self.userPaused, let current = self.current, !current.url.isFileURL {
                     self.scheduleStallRecovery(for: current)
                 } else if status == .playing || status == .paused {
                     self.stallTask?.cancel()
@@ -158,8 +173,8 @@ final class Playback {
         }
         stallObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self, weak item] _ in
             MainActor.assumeIsolated {
-                guard let self, let item, self.player.currentItem === item, let current = self.current, !current.url.isFileURL else { return }
-                self.scheduleStallRecovery(for: current, immediate: true)
+                guard let self, let item, self.player.currentItem === item, !self.userPaused, !self.ended, let current = self.current, !current.url.isFileURL else { return }
+                self.scheduleStallRecovery(for: current)
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self, weak item] _ in
@@ -286,26 +301,67 @@ final class Playback {
         defaults.set(value, forKey: Self.subtitlePreferenceKey(moduleId: moduleId))
     }
 
-    private func scheduleStallRecovery(for stream: StreamCandidate, immediate: Bool = false) {
-        guard stallTask == nil else { return }
-        stallTask = Task { [weak self] in
-            if !immediate {
-                try? await Task.sleep(for: .seconds(8))
+    private func bufferedEnd(of item: AVPlayerItem?, near position: Double) -> Double {
+        guard let item else { return 0 }
+        var coveringEnd: Double?
+        var furthest = 0.0
+        for value in item.loadedTimeRanges {
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = start + range.duration.seconds
+            guard start.isFinite, end.isFinite else { continue }
+            if end > furthest { furthest = end }
+            if position >= start - 0.5 && position <= end + 0.5 {
+                coveringEnd = max(coveringEnd ?? end, end)
             }
-            guard !Task.isCancelled, let self, self.current == stream, !self.ended else { return }
-            self.stallTask = nil
-            guard self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate || immediate else { return }
-            if self.stallAttempts < 2 {
-                self.stallAttempts += 1
-                let resumeAt = self.position
-                if resumeAt > 0 {
-                    await self.player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity)
+        }
+        return coveringEnd ?? furthest
+    }
+
+    private func scheduleStallRecovery(for stream: StreamCandidate) {
+        guard stallTask == nil, !userPaused else { return }
+        let interval = stallCheckInterval
+        let limit = max(1, maxStalledChecks)
+        let token = UUID()
+        stallTaskToken = token
+        stallTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if self.stallTaskToken == token { self.stallTask = nil } }
+            var lastPos = self.player.currentTime().seconds
+            if !lastPos.isFinite { lastPos = self.position }
+            var lastBuf = self.bufferedEnd(of: self.player.currentItem, near: lastPos)
+
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: interval)
+                } catch {
+                    return
                 }
-                self.player.play()
-                self.scheduleStallRecovery(for: stream, immediate: false)
-            } else {
-                self.pendingResume = max(self.pendingResume, self.position)
-                self.fail(stream)
+                guard !Task.isCancelled, self.stallTaskToken == token, self.current == stream, !self.ended, !self.userPaused else { return }
+                guard self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+                    if self.player.timeControlStatus == .playing { self.stallAttempts = 0 }
+                    return
+                }
+                let nowPos = self.player.currentTime().seconds
+                let effectivePos = nowPos.isFinite ? nowPos : self.position
+                let nowBuf = self.bufferedEnd(of: self.player.currentItem, near: effectivePos)
+                let stillLoading = (effectivePos > lastPos + 0.05) ||
+                    (nowBuf > lastBuf + 0.05) ||
+                    (self.player.currentItem?.isPlaybackLikelyToKeepUp == true)
+                if stillLoading {
+                    self.stallAttempts = 0
+                    lastPos = effectivePos
+                    lastBuf = nowBuf
+                    continue
+                }
+                self.stallAttempts += 1
+                if self.stallAttempts >= limit {
+                    if effectivePos > 0 {
+                        self.pendingResume = effectivePos
+                    }
+                    self.fail(stream)
+                    return
+                }
             }
         }
     }
@@ -386,9 +442,13 @@ final class Playback {
     func togglePlay() {
         guard player.currentItem != nil else { return }
         if player.timeControlStatus == .paused {
+            userPaused = false
             if ended { seek(to: 0); ended = false }
             player.rate = speed
         } else {
+            userPaused = true
+            stallTask?.cancel()
+            stallTask = nil
             player.pause()
             save()
         }
