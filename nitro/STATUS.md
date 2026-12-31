@@ -59,12 +59,14 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 | Check | Result |
 |---|---|
 | `bun run typecheck` | Passes |
-| `bun test` | 87 passed |
+| `bun test` | 93 passed |
 | Secret scan self-test | Passes |
 | Profiles, iPhone 17 and iPhone SE | `tests/ui/scripts/profiles.drive` goes from Search to a character, voice actor, manga, staff member and back to the same tab. `spoilers.drive` checks hidden spoilers and partial dates on iPhone 17 |
 | Accounts & sync | `tests/ui/scripts/accounts.drive` opens and cancels both browser sign-ins, then syncs with a folder on the simulator. A history entry written by hand to that file appeared in Continue Watching, and its removal marker took it away |
 | Release simulator UI | `tests/ui/scripts/search.drive` exercises Home, Search, filters, Frieren details, the empty source picker, Modules, Schedule and Settings. Not rerun since sources were installed on that simulator |
 | Modules, downloads, playback and appearance | `screens.drive` opens each screen. `playback.drive` finds a source and plays it. A 487 MB streamed episode was saved on the simulator |
+| Adult screens | `tests/ui/scripts/adult.drive` turns Adult Mode on, then goes through home, search, tags, a title and an episode without a video. Playing a sample stream was checked by hand |
+| Sideways scrolling | Banner, posters, cast, staff and recommendations moved with real swipes, and the page still scrolls up and down from a row |
 | Long lists | 300 MAL titles refresh in 0.9 s on a simulated poor network, down from 122 s |
 | Simulator tests, including live AniList fetch, Keychain and HLS playback | 21 passed on iPhone 17 with iOS 27.2, including the UI kit, player dismissal, and profile retry and stale results |
 | Release IPA and device build with libtorrent and VLC | Succeeded with the UI kit and player dismissal fix |
@@ -73,14 +75,8 @@ Logs and screenshots are in `.work/evidence/`, which is not tracked by git.
 
 ## What is left
 
-### 1. Finish the screens
-Replace the remaining placeholders in each `index.tsx`. `docs/SCREENS.md` has the rules and `docs/design/` has the reference layout.
-
-| Folder | Screens | Sheets |
-|---|---|---|
-| `src/screens/adult` | Adult home, search, title, settings | Source tags |
-
-Verify the full path from finding a title to playing it with an installed source.
+### 1. Check with real accounts and sources
+Every screen is built. Still to check: My list in Schedule and Search with a real MAL-only account, and the Adult screens with a real source. So far they ran against `tests/ui/fixtures/adult.js`.
 
 ### 2. UI test driver
 `tests/ui/drive.sh` runs against a Release simulator build. It taps an off-screen item at the nearest visible edge, so scroll to the item first and assert which page opened.
@@ -94,7 +90,6 @@ Verify the full path from finding a title to playing it with an installed source
 - **People during an AniList outage.** MAL people use negative ids, because the two catalogs number people separately. A person opened from an AniList page can't load until AniList is back. The legacy web app still mixes the two sets of ids.
 - **Accounts.** Real sign-in, expiry and list updates need an account. Sync between an iPhone and a Mac through iCloud Drive needs both devices.
 - **Sign-in prompt.** iOS calls the app “NitroUI” there, because the generated bundle name follows the build target.
-- **Schedule and Search.** My list and the list filter only read AniList, so they stay empty for MAL-only accounts.
 - **Connectivity.** `navigator.onLine` always reports online.
 - **Long lists.** `Rail` renders every child. Use recycled lists where it matters and measure on a device. No performance comparison has been made.
 - **Cold-start links.** A callback URL that launches the app is also passed to NitroUI. The JS app ignores it, but keep it that way or filter it.

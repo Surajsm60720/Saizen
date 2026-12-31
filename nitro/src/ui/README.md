@@ -169,6 +169,8 @@ Transparent bars over artwork:
 
 The bar starts transparent. After the user scrolls, the inline title appears.
 
+`Rail`, `ChipRow` and `Hero` scroll sideways through `NativePager`. Don't use the renderer's horizontal `ScrollView`: its content is capped at the screen width, so it can't scroll.
+
 ## Sheets
 
 Present a modal route, then use the sheet helpers. `SheetScreen` uses the native bar with SF Symbol close and a confirm item, scrolls its content, and paints grouped cells with the elevated color.

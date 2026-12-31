@@ -24,7 +24,13 @@ For a local developer build, set `SAIZEN_CONFIGURE_ANILIST=1` when running the r
 
 ## First watch
 
-Open Modules → Browse, review the script URL and install a module you trust. If the library is out of reach, Browse shows the last saved copy. Use Retry to fetch the catalog again. You can also add your own HTTPS script. Search for a title, pick an episode and select a different source from the player if needed. The player uses AVKit for audio, embedded subtitles, full screen and Picture in Picture. Sidecar subtitles and source switching are in the player header.
+Open Modules → Browse, review the script URL and install a module you trust. If the library is out of reach, Browse shows the last saved copy. Use Refresh (⌘R) in Browse to fetch the catalog again. You can also add your own HTTPS script. Search for a title, pick an episode and select a different source from the player if needed. The player uses AVKit for audio, embedded subtitles, full screen and Picture in Picture. Sidecar subtitles and source switching are in the player header.
+
+### Test a source
+
+Open Modules → Installed and press Test next to a source, or Test all (⌘R). Saizen looks for the title in “Test with” and tries to open episode 1. The result under each source says whether it worked, or which step failed. If a source doesn't have the title, type another one. The Health tab has the same buttons and shows the last 20 checks. Sources that are turned off can still be tested one at a time.
+
+### History
 
 Home shows local Continue Watching entries. Use Settings to change the completion threshold, autoplay and automatic opening and ending skips. Incognito keeps playback history in memory until you leave the mode. It skips AniSkip requests and persistent module health and last-good updates.
 
