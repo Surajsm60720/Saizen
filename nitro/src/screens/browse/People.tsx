@@ -24,7 +24,7 @@ const CREDITS_SHOWN = 8
 export function Character() {
   const { id, from } = useParams<'Character'>()
   const nav = useNav()
-  const { data, failed, retry } = useProfile(id, fetchCharacter)
+  const { data, failed, outage, retry } = useProfile(id, fetchCharacter)
   const [extraEdges, setExtraEdges] = useState<CharacterMediaEdge[]>([])
   const [mediaPage, setMediaPage] = useState(1)
   const [hasMoreMedia, setHasMoreMedia] = useState(false)
@@ -37,7 +37,7 @@ export function Character() {
     setLoadingMore(false)
   }, [id, data])
 
-  if (!data) return <ProfileStatus title="Character" failed={failed} retry={retry} />
+  if (!data) return <ProfileStatus title="Character" id={id} failed={failed} outage={outage} retry={retry} />
 
   const merged = {
     ...data,
@@ -89,7 +89,7 @@ export function Staff() {
   const { id, from } = useParams<'Staff'>()
   const openCredit = useOpenCredit(from)
   const [all, setAll] = useState(false)
-  const { data, failed, retry } = useProfile(id, fetchStaff)
+  const { data, failed, outage, retry } = useProfile(id, fetchStaff)
   const [extraChars, setExtraChars] = useState<StaffCharacterEdge[]>([])
   const [charPage, setCharPage] = useState(1)
   const [hasMoreChars, setHasMoreChars] = useState(false)
@@ -111,7 +111,7 @@ export function Staff() {
     setLoadingMedia(false)
   }, [id, data])
 
-  if (!data) return <ProfileStatus title="Staff" failed={failed} retry={retry} />
+  if (!data) return <ProfileStatus title="Staff" id={id} failed={failed} outage={outage} retry={retry} />
 
   const merged = {
     ...data,

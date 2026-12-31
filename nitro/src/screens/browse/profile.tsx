@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { displayTitle, formatSource, type AnimeRelationNode } from '@/lib/anilist'
 import { mergeFacts, parseBiography, portrait, type Credit, type Fact, type PersonLink } from '@/lib/app/people'
+import { profileFailureMessage } from '@/lib/app/useProfile'
 import { malToAnilistId } from '@/lib/catalog/idMap'
 import { openMedia, useNav } from '@/nav/routes'
 import {
@@ -25,11 +26,24 @@ export function useOpenCredit(from?: number) {
   }
 }
 
-export function ProfileStatus({ title, failed, retry }: { title: string; failed: boolean; retry: () => void }) {
+export function ProfileStatus({
+  title,
+  id = 0,
+  failed,
+  outage = false,
+  retry
+}: {
+  title: string
+  id?: number
+  failed: boolean
+  outage?: boolean
+  retry: () => void
+}) {
+  const copy = profileFailureMessage(id, outage)
   return (
     <Screen title={title} largeTitle={false}>
       {failed ? (
-        <EmptyState symbol="exclamationmark.triangle" title="Couldn’t load this page" message="Check your connection and try again."
+        <EmptyState symbol="exclamationmark.triangle" title={copy.title} message={copy.message}
           action={<Button title="Retry" fill={false} onPress={retry} />} />
       ) : (
         <View layout={{ paddingTop: 120, alignItems: 'center' }}><Spinner /></View>
