@@ -13,7 +13,7 @@ struct BatchSave: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Save episodes").font(.heading(22))
+            Text("Save episodes").font(.ui(22, .bold))
             Text(anime.name)
             QualityPicker(downloads: library.downloads)
             HStack {
@@ -56,7 +56,7 @@ struct SourcePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Episode \(episode)").font(.heading(22))
+            Text("Episode \(episode)").font(.ui(22, .bold))
             Text(anime.name).lineLimit(2)
             if !library.modules.hasEnabled {
                 Button("Enable a module") { dismiss(); library.openModulesForPlayback() }

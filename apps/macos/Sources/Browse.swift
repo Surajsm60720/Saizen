@@ -20,31 +20,38 @@ struct Search: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search anime", text: $library.query)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                if !library.query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { library.query = "" }
-                        .labelStyle(.iconOnly).buttonStyle(PressFeedback())
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.text2)
+                    TextField("Search anime", text: $library.query)
+                        .textFieldStyle(.plain)
+                        .font(.ui(15))
+                        .focused($focused)
+                    if !library.query.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill") { library.query = "" }
+                            .labelStyle(.iconOnly).buttonStyle(PressFeedback()).foregroundStyle(Color.text2)
+                    }
                 }
-                Button("Filters", systemImage: "slider.horizontal.3") { filtering = true }
-                    .buttonStyle(.borderless).foregroundStyle(library.filters.active ? appearance.accent : .white)
+                .padding(.horizontal, 14).frame(height: 40)
+                .background(Color.cell, in: Capsule())
+                .overlay { Capsule().stroke(focused ? appearance.accent.opacity(0.6) : .clear, lineWidth: 1.5) }
+                Button("Filters", systemImage: "line.3.horizontal.decrease") { filtering = true }
+                    .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle())
+                    .foregroundStyle(library.filters.active ? appearance.accent : .white)
+                    .help("Filters")
             }
-            .padding(14)
-            .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 32)
+            .frame(maxWidth: 760)
+            .padding(.horizontal, Metrics.margin)
             if library.filters.active {
                 ScrollView(.horizontal) {
-                    HStack {
+                    HStack(spacing: 8) {
                         ForEach(library.filters.genres.sorted(), id: \.self) { genre in
                             chip(genre) { library.filters.genres.remove(genre) }
                         }
                         if let year = library.filters.year { chip(String(year)) { library.filters.year = nil } }
                         if let season = library.filters.season { chip(season.capitalized) { library.filters.season = nil } }
-                        if let format = library.filters.format { chip(format) { library.filters.format = nil } }
+                        if let format = library.filters.format { chip(Anime.formatLabel(format)) { library.filters.format = nil } }
                         if let status = library.filters.status {
                             chip(status.replacingOccurrences(of: "_", with: " ").capitalized) { library.filters.status = nil }
                         }
@@ -54,21 +61,26 @@ struct Search: View {
                         }
                         if library.filters.membership != "Any" { chip(library.filters.membership) { library.filters.membership = "Any" } }
                         Button("Clear filters") { library.filters = SearchFilters() }
-                    }.padding(.horizontal, 32)
+                            .buttonStyle(PressFeedback()).font(.ui(13)).foregroundStyle(Color.text2).padding(.leading, 4)
+                    }.padding(.horizontal, Metrics.margin)
                 }.scrollIndicators(.hidden)
             }
             if library.searchFallback || (library.query.isEmpty && !library.filters.active && library.fallback) {
-                Text("Using MyAnimeList catalog").foregroundStyle(.secondary).padding(.horizontal, 32)
+                Text("Showing MyAnimeList while AniList is unavailable.").font(.ui(13)).foregroundStyle(Color.text2)
+                    .padding(.horizontal, Metrics.margin)
             }
             if library.searching && library.results.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Searching")
             } else if library.searchError {
                 Failure(message: "Couldn’t search AniList.") { library.searchReload += 1 }
             } else if visible.isEmpty && !library.hasMore {
-                Text("No results. Try another title or change your filters.").frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyState(symbol: "magnifyingglass", title: "No results", message: "Try another title or change your filters.")
+                    .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 18, alignment: .top)], spacing: 24) {
+                    SectionHeader(title: library.query.isEmpty && !library.filters.active ? "Trending now" : "Results")
+                        .padding(.horizontal, Metrics.margin).padding(.top, 8).padding(.bottom, 12)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: 16, alignment: .top)], spacing: 22) {
                         ForEach(visible) { anime in
                             Poster(anime: anime) { library.detail = anime }
                         }
@@ -78,12 +90,12 @@ struct Search: View {
                     if library.hasMore {
                         Button(library.searching ? "Loading…" : "Load more") {
                             Task { await library.search(more: true) }
-                        }.disabled(library.searching).padding(.bottom, 24)
+                        }.buttonStyle(.bordered).controlSize(.large).disabled(library.searching).padding(.bottom, 24)
                     }
                 }
             }
         }
-        .padding(.top, 104)
+        .padding(.top, 96)
         .background(Color.cinema)
         .onChange(of: library.searchFocus, initial: true) { focused = true }
         .onChange(of: library.detail) { focused = library.detail == nil }
@@ -96,10 +108,7 @@ struct Search: View {
     }
 
     private func chip(_ label: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) { Label(label, systemImage: "xmark") }
-            .buttonStyle(PressFeedback()).foregroundStyle(appearance.accent)
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(appearance.accent.opacity(0.12), in: Capsule())
+        Chip(title: label, selected: true, symbol: "xmark", action: remove)
             .accessibilityLabel("Remove \(label)")
     }
 }
@@ -140,7 +149,7 @@ struct ModuleBrowser: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(modules.adult ? "Adult modules" : "Modules").font(.heading(25))
+                    Text(modules.adult ? "Adult modules" : "Modules").font(.ui(28, .bold))
                     Spacer()
                     if modules.loading { ProgressView().controlSize(.small) }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await modules.load() } }
@@ -148,6 +157,8 @@ struct ModuleBrowser: View {
                 }
                 HStack {
                     TextField("Search sources", text: $filter)
+                        .textFieldStyle(.plain).padding(.horizontal, 14).frame(height: 36)
+                        .background(Color.cell, in: Capsule())
                     Button("Filters", systemImage: "slider.horizontal.3") { filtersOpen.toggle() }
                         .popover(isPresented: $filtersOpen) {
                             Form {
@@ -173,7 +184,7 @@ struct ModuleBrowser: View {
                         Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Couldn’t reach " + modules.unavailableCatalogs.compactMap(\.host).joined(separator: ", "))
-                                .font(.bodyText(16).bold())
+                                .font(.ui(14, .semibold))
                             if !modules.adult {
                                 Text("Browse shows backup sources and any available catalogs.").foregroundStyle(.secondary)
                             }
@@ -181,7 +192,7 @@ struct ModuleBrowser: View {
                         Spacer()
                         Button("Retry") { Task { await modules.load() } }.buttonStyle(.glass)
                         Button("Add catalog") { addingCatalog = true }.buttonStyle(.glass)
-                    }.padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                    }.padding(14).background(Color.cell, in: RoundedRectangle(cornerRadius: Metrics.groupRadius, style: .continuous))
                 }
                 if tab != "Browse" {
                     if installed.isEmpty {
@@ -195,7 +206,7 @@ struct ModuleBrowser: View {
                                 if tab == "Health", let health = ModuleHealth.shared.snapshot(module.id),
                                    let attempts = health["attempts"] as? Int, let successes = health["successes"] as? Int {
                                     Text("\(successes) of \(attempts) recent checks found a source")
-                                        .foregroundStyle(.secondary).font(.bodyText(14))
+                                        .foregroundStyle(.secondary).font(.ui(12))
                                 }
                             }
                             Spacer()
@@ -215,7 +226,7 @@ struct ModuleBrowser: View {
                             }
                         }
                         .padding(14)
-                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                        .background(Color.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 } else {
                 HStack {
@@ -248,9 +259,9 @@ struct ModuleBrowser: View {
                 ForEach(catalog, id: \.id) { entry in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.sourceName).font(.bodyText(18).bold())
+                            Text(entry.sourceName).font(.ui(15, .semibold))
                             Text([entry.streamType, URL(string: entry.scriptUrl)?.host].compactMap { $0 }.joined(separator: " · "))
-                                .font(.bodyText(14)).foregroundStyle(.secondary)
+                                .font(.ui(12)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         if modules.installing == entry.id {
@@ -266,10 +277,12 @@ struct ModuleBrowser: View {
                 }
                 }
             }
-            .padding(.horizontal, 32)
+            .frame(maxWidth: Metrics.readable, alignment: .leading)
+            .padding(.horizontal, Metrics.margin)
             .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.top, 104)
+        .padding(.top, 96)
         .background(Color.cinema)
         .task {
             if modules.installed.isEmpty { tab = "Browse" }
@@ -305,7 +318,7 @@ struct ModuleBrowser: View {
         } message: { Text(modules.testResult ?? "") }
         .sheet(isPresented: $adding) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Add a module").font(.heading(22))
+                Text("Add a module").font(.ui(22, .bold))
                 TextField("Name", text: $customName)
                 TextField("HTTPS script URL", text: $customURL)
                 Text("This module runs JavaScript. Only install code you trust.")

@@ -147,33 +147,35 @@ struct AccountSettings: View {
     private var accounts: Trackers { library.trackers }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            ForEach(Provider.allCases, id: \.self) { provider in
-                HStack {
-                    Image(systemName: provider == .aniList ? "list.star" : "list.bullet.rectangle")
-                        .font(.title2).foregroundStyle(library.appearance.accent).frame(width: 36)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(provider.rawValue).font(.bodyText(19).bold())
-                        Text(accounts.signedIn.contains(provider) ? "Signed in" : provider.client.isEmpty ? "Client ID missing" : "Signed out")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if accounts.signedIn.contains(provider) {
-                        Button("Sign out") { disconnect = provider }
-                    } else {
-                        Button("Sign in") { accounts.connect(provider) }.disabled(provider.client.isEmpty)
+        VStack(alignment: .leading, spacing: 22) {
+            GroupedSection(header: "Lists", footer: library.incognito ? "Turn off Incognito to change accounts." : "Sign in through your browser. Saizen keeps the session in Keychain.") {
+                ForEach(Provider.allCases, id: \.self) { provider in
+                    GroupedRow(title: provider.rawValue,
+                               symbol: provider == .aniList ? "list.star" : "list.bullet.rectangle",
+                               detail: accounts.signedIn.contains(provider) ? "Signed in" : provider.client.isEmpty ? "Unavailable in this build" : "Signed out") {
+                        if accounts.signedIn.contains(provider) {
+                            Button("Sign out") { disconnect = provider }
+                        } else {
+                            Button("Sign in") { accounts.connect(provider) }.disabled(provider.client.isEmpty)
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
                 }
-                .padding(16)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
             }
-            Button("Refresh list sync", systemImage: "arrow.clockwise") { accounts.refresh() }
-                .buttonStyle(.glass).disabled(!accounts.connected)
-            if accounts.busy { ProgressView().controlSize(.small) }
-            if !accounts.message.isEmpty { Text(accounts.message).foregroundStyle(.secondary) }
-            if accounts.connected && !accounts.busy {
-                Text("\(accounts.watching.count) titles in your watching lists")
-                    .foregroundStyle(.secondary)
+            if accounts.connected {
+                GroupedSection(footer: accounts.message.isEmpty ? nil : accounts.message) {
+                    Button { accounts.refresh() } label: {
+                        GroupedRow(title: "Refresh list sync", symbol: "arrow.clockwise",
+                                   detail: accounts.busy ? nil : "\(accounts.watching.count) titles in your watching lists") {
+                            if accounts.busy { ProgressView().controlSize(.small) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressFeedback())
+                    .accessibilityLabel("Refresh list sync")
+                }
+            } else if !accounts.message.isEmpty {
+                Text(accounts.message).font(.ui(12)).foregroundStyle(Color.text2).padding(.horizontal, 16)
             }
         }
         .disabled(accounts.busy || library.incognito)

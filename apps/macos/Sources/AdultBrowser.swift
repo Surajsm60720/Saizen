@@ -33,7 +33,7 @@ struct AdultBrowser: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Text("Adult").font(.heading(24))
+                Text("Adult").font(.ui(28, .bold))
                 Spacer()
                 if let source {
                     Picker("Source", selection: Binding(get: { source.id }, set: { selection = $0; title = nil })) {
@@ -47,7 +47,7 @@ struct AdultBrowser: View {
                 Text("Enable an adult module to browse.").foregroundStyle(.secondary)
             } else if let title {
                 Button("Back to results", systemImage: "chevron.left") { titleBack() }
-                Text(title.name).font(.heading(20))
+                Text(title.name).font(.ui(22, .bold))
                 ScrollView {
                     ForEach(episodes.indices, id: \.self) { index in
                         HStack {
@@ -70,7 +70,7 @@ struct AdultBrowser: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(sections.indices, id: \.self) { i in
-                            Text(sections[i].0).font(.heading(20))
+                            Text(sections[i].0).font(.sectionTitle)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 148))]) {
                                 ForEach(sections[i].1) { hit in
                                     Button { title = hit } label: {
@@ -90,7 +90,7 @@ struct AdultBrowser: View {
             if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 32).padding(.top, 104)
+        .padding(.horizontal, 32).padding(.top, 96)
         .task(id: [source?.id ?? "", query, title?.id ?? "", String(reload)]) { await load() }
         .onDisappear { request?.cancel() }
     }

@@ -33,86 +33,71 @@ struct Schedule: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                if let start = days.first, let end = days.last {
-                    Text("\(start.formatted(.dateTime.month(.abbreviated).day())) – \(end.formatted(.dateTime.month(.abbreviated).day()))")
-                        .font(.heading(22))
-                }
-                Spacer()
-                if library.trackers.connected && !library.incognito {
-                    Picker("Schedule", selection: $myList) {
-                        Text("My list").tag(true)
-                        Text("Current season").tag(false)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") { reload += 1 }
-                    .labelStyle(.iconOnly).disabled(loading)
-            }
-            let week = visible
-            HStack(spacing: 10) {
-                ForEach(days, id: \.self) { date in
-                    Button { day = date } label: {
-                        VStack(spacing: 6) {
-                            Text(date, format: .dateTime.weekday(.abbreviated))
-                            Text(date, format: .dateTime.day()).font(.heading(20))
-                            Text("\(week.filter { calendar.isDate($0.date, inSameDayAs: date) }.count) episodes")
-                                .font(.caption)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(day == date ? appearance.accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                        .foregroundStyle(day == date ? appearance.foreground : .white)
+        let week = visible
+        let isToday = calendar.isDate(day, inSameDayAs: now)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if let start = days.first, let end = days.last {
+                        Text("\(start.formatted(.dateTime.month(.abbreviated).day())) – \(end.formatted(.dateTime.month(.abbreviated).day()))")
+                            .font(.ui(28, .bold)).accessibilityAddTraits(.isHeader)
                     }
-                    .buttonStyle(PressFeedback())
+                    Spacer()
+                    if library.trackers.connected && !library.incognito {
+                        Picker("Schedule", selection: $myList) {
+                            Text("My list").tag(true)
+                            Text("Current season").tag(false)
+                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    Button("Refresh", systemImage: "arrow.clockwise") { reload += 1 }
+                        .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle(size: 32)).disabled(loading)
+                        .help("Refresh")
+                    Button("Today") { day = calendar.startOfDay(for: now) }
+                        .buttonStyle(PressFeedback())
+                        .font(.ui(13, .medium))
+                        .padding(.horizontal, 13).frame(height: 30)
+                        .foregroundStyle(isToday ? Color.text2 : appearance.accent)
+                        .background(Color.cell, in: Capsule())
+                        .disabled(isToday)
+                        .accessibilityHint("Shows today’s episodes")
                 }
-            }
-            if loading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if failed {
-                Failure(message: "Couldn’t load the schedule.") { reload += 1 }
-            } else {
-                let today = week.filter { calendar.isDate($0.date, inSameDayAs: day) }
-                let isToday = calendar.isDate(day, inSameDayAs: now)
-                let next = isToday ? today.first { $0.date > now }?.id : nil
-                let earlier = isToday ? today.first { $0.date <= now }?.id : nil
-                if today.isEmpty {
-                    Text("No episodes scheduled.").frame(maxWidth: .infinity, maxHeight: .infinity)
+                FlowLayout(spacing: 8) {
+                    ForEach(days, id: \.self) { date in
+                        let count = week.filter { calendar.isDate($0.date, inSameDayAs: date) }.count
+                        let label = date.formatted(.dateTime.weekday(.abbreviated)) + " " + date.formatted(.dateTime.day())
+                        Chip(title: loading ? label : "\(label) · \(count)", selected: day == date) { day = date }
+                            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(count) episodes")
+                    }
+                }
+                .padding(.top, 14)
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80).accessibilityLabel("Loading schedule")
+                } else if failed {
+                    EmptyState(symbol: "wifi.exclamationmark", title: "Couldn’t load the schedule",
+                               message: "Check your connection and try again.") {
+                        Button("Retry") { reload += 1 }.buttonStyle(.bordered)
+                    }
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 14) {
-                            ForEach(today) { slot in
-                                if let anime = slot.media {
-                                    if earlier == slot.id || next == slot.id {
-                                        Text(earlier == slot.id ? "Earlier today" : "Coming up")
-                                            .font(.heading(17)).frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                    Button { library.detail = anime } label: {
-                                        HStack(spacing: 18) {
-                                            Text(slot.date, format: .dateTime.hour().minute()).frame(width: 90)
-                                            Artwork(url: anime.coverImage.large).frame(width: 54, height: 78)
-                                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                Text(anime.name).font(.bodyText(18).bold())
-                                                HStack {
-                                                    if slot.id == next { Text("Up next").foregroundStyle(appearance.accent) }
-                                                    Text("Episode \(slot.episode)").foregroundStyle(.secondary)
-                                                }
-                                            }
-                                            Spacer()
-                                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                                        }
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(PressFeedback())
-                                }
-                            }
+                    let today = week.filter { calendar.isDate($0.date, inSameDayAs: day) }
+                    let earlier = isToday ? today.filter { $0.date <= now } : []
+                    let upcoming = isToday ? today.filter { $0.date > now } : today
+                    if today.isEmpty {
+                        EmptyState(symbol: "calendar", title: "No episodes",
+                                   message: myList ? "Nothing from your list airs on this day." : "Nothing airs on this day.")
+                    } else {
+                        if !upcoming.isEmpty {
+                            group(isToday ? "Coming up" : day.formatted(.dateTime.weekday(.wide)), slots: upcoming,
+                                  next: isToday ? upcoming.first?.id : nil)
                         }
+                        if !earlier.isEmpty { group("Earlier today", slots: earlier, next: nil) }
                     }
                 }
             }
+            .frame(maxWidth: Metrics.readable, alignment: .leading)
+            .padding(.horizontal, Metrics.margin)
+            .padding(.top, 96).padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 104)
         .background(Color.cinema)
         .onAppear { myList = library.trackers.connected && !library.incognito }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { date in
@@ -129,6 +114,27 @@ struct Schedule: View {
             do { slots = try await Catalog.schedule(from: start, to: end) }
             catch { failed = true }
             loading = false
+        }
+    }
+
+    private func group(_ title: String, slots: [AiringSlot], next: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader(title: title, accessory: String(slots.count)).padding(.top, 28)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
+                    if let anime = slot.media {
+                        let parts = [slot.date.formatted(.dateTime.hour().minute()), "Episode \(slot.episode)",
+                                     anime.format.map(Anime.formatLabel), slot.id == next ? "Up next" : nil]
+                        ListRow(title: anime.name, subtitle: parts.compactMap { $0 }.joined(separator: " · "),
+                                separatorInset: 62, showsSeparator: index < slots.count - 1) {
+                            library.detail = anime
+                        } leading: {
+                            Artwork(url: anime.coverImage.large).frame(width: 48, height: 68)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                    }
+                }
+            }
         }
     }
 }

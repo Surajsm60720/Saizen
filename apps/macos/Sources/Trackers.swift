@@ -370,7 +370,7 @@ struct ListEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(anime.name).font(.heading(21))
+            Text(anime.name).font(.ui(20, .bold))
             Picker("Status", selection: $entry.status) {
                 ForEach(ListStatus.allCases, id: \.self) { Text($0.label).tag($0) }
             }

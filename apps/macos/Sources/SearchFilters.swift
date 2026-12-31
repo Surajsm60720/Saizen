@@ -32,17 +32,14 @@ struct FilterSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Filters").font(.heading(24))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
+            Text("Filters").font(.ui(22, .bold))
+            Text("Genres").font(.ui(13)).foregroundStyle(Color.text2)
+            FlowLayout(spacing: 8) {
                 ForEach(SearchFilters.genres, id: \.self) { genre in
-                    Button(genre) {
+                    Chip(title: genre, selected: draft.genres.contains(genre)) {
                         if draft.genres.contains(genre) { draft.genres.remove(genre) }
                         else { draft.genres.insert(genre) }
                     }
-                    .buttonStyle(PressFeedback())
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                    .foregroundStyle(draft.genres.contains(genre) ? Color.gold : .white)
-                    .background(draft.genres.contains(genre) ? Color.gold.opacity(0.18) : .white.opacity(0.07), in: Capsule())
                 }
             }
             Form {

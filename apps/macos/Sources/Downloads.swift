@@ -130,14 +130,14 @@ struct DownloadBrowser: View {
         let jobs = downloads.visible(incognito: library.incognito, adult: library.adultMode)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Downloads").font(.heading(26))
+                Text("Downloads").font(.ui(28, .bold))
                 if !downloads.status.isEmpty {
                     HStack {
                         Text(downloads.status)
                         if downloads.resolving { Button("Cancel") { downloads.cancelLookup() } }
                     }
                 }
-                Text("Queue").font(.heading(19))
+                Text("Queue").font(.sectionTitle).padding(.top, 8)
                 let queued = jobs.filter { $0.status != "completed" }
                 if queued.isEmpty { Text("No downloads in progress.").foregroundStyle(.secondary) }
                 ForEach(queued, id: \.id) { job in
@@ -158,7 +158,7 @@ struct DownloadBrowser: View {
                     }
                 }
                 Divider()
-                Text("Saved on this Mac").font(.heading(19))
+                Text("Saved on this Mac").font(.sectionTitle).padding(.top, 8)
                 let saved = jobs.filter { $0.status == "completed" }
                 if saved.isEmpty { Text("Choose Save on an episode to watch offline.").foregroundStyle(.secondary) }
                 ForEach(saved, id: \.id) { job in
@@ -174,7 +174,7 @@ struct DownloadBrowser: View {
                     }
                 }
                 Divider()
-                Text("Storage").font(.heading(19))
+                Text("Storage").font(.sectionTitle).padding(.top, 8)
                 Text("Saved \(size(usage["libraryBytes"] as? Int64 ?? 0))  ·  Cache \(size(usage["cacheBytes"] as? Int64 ?? 0))  ·  Free \(size(usage["freeBytes"] as? Int64 ?? 0))")
                 let path = downloads.coordinator.folderPath()
                 Text(path == SaizenStorage.defaultDownloadsDir.path ? "Saizen Downloads" : path)
@@ -186,7 +186,7 @@ struct DownloadBrowser: View {
                 if !downloads.jobs.isEmpty { Text("Remove saved episodes and finish the queue to change folders.").foregroundStyle(.secondary) }
                 Button("Clear cache") { clearing = true }
                 Divider()
-                Text("Preferences").font(.heading(19))
+                Text("Preferences").font(.sectionTitle).padding(.top, 8)
                 Toggle("Wi-Fi or Ethernet only", isOn: Binding(
                     get: { downloads.settings.wifiOnly }, set: { downloads.update(["wifiOnly": $0]) }
                 )).toggleStyle(.switch)
@@ -198,7 +198,9 @@ struct DownloadBrowser: View {
             .padding(.horizontal, 32).padding(.bottom, 32)
             .frame(maxWidth: 850, alignment: .leading)
         }
-        .padding(.top, 104)
+        .padding(.top, 96)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.cinema)
         .task(id: jobs.map(\.status)) { updateUsage() }
         .alert("Clear cache?", isPresented: $clearing) {
             Button("Clear cache", role: .destructive) { downloads.coordinator.clearCache(); downloads.refresh(); updateUsage() }

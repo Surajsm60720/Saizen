@@ -120,154 +120,164 @@ struct Preferences: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 32) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Settings").font(.heading(25)).padding(.bottom, 16)
-                ForEach(Pane.allCases, id: \.self) { pane in
-                    Button { library.preferencesPane = pane } label: {
-                        Label(pane.rawValue, systemImage: pane.icon)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(pane == selection ? library.appearance.accent : .white)
-                            .background(pane == selection ? Color.white.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-                Divider().padding(.vertical, 6)
-                ForEach([Section.downloads, .modules], id: \.self) { section in
-                    Button { library.navigate(section) } label: {
-                        HStack {
-                            Label(section.rawValue, systemImage: section.icon)
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }.padding(.horizontal, 14).frame(height: 36)
-                    }
-                }
-            }
-            .buttonStyle(PressFeedback())
-            .frame(width: 195)
-            .padding(12)
-            .modifier(GlassChrome(radius: 22))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(selection.rawValue).font(.heading(24))
-                    switch selection {
-                    case .playback: playback
-                    case .appearance: AppearanceSettings(appearance: library.appearance, sample: library.trending.first)
-                    case .accounts: AccountSettings(library: library)
-                    case .sync: historySync
-                    case .privacy:
-                        Toggle("Incognito", isOn: $library.incognito).toggleStyle(.switch)
-                        Text("Pause history and list updates. Session progress clears when you leave Incognito.")
-                            .foregroundStyle(.secondary)
-                        Divider()
-                        Toggle("Adult Mode", isOn: Binding(
-                            get: { library.adultMode }, set: { if $0 { confirmAdult = true } else { library.adultMode = false } }
-                        )).toggleStyle(.switch)
-                        Text("Show a separate tab for adult sources. Only enable this if you’re 18 or older.")
-                            .foregroundStyle(.secondary)
-                        if library.adultMode {
-                            Button("Manage adult modules") { library.navigate(.adultModules) }
+        GeometryReader { proxy in
+            let narrow = proxy.size.width < 900
+            HStack(alignment: .top, spacing: narrow ? 20 : 32) {
+                sidebar.frame(width: narrow ? 186 : 220)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Text(selection.rawValue).font(.ui(28, .bold)).accessibilityAddTraits(.isHeader)
+                        switch selection {
+                        case .playback: playback
+                        case .appearance: AppearanceSettings(appearance: library.appearance, sample: library.trending.first)
+                        case .accounts: AccountSettings(library: library)
+                        case .sync: historySync
+                        case .privacy: privacy
+                        case .about: Changes()
                         }
-                    case .about: Changes()
                     }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: 690, alignment: .leading)
-                .padding(.bottom, 32)
+                .scrollIndicators(.automatic)
             }
+            .padding(.horizontal, narrow ? 20 : Metrics.margin).padding(.top, 96)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, 32).padding(.top, 104)
-        .background {
-            ZStack(alignment: .top) {
-                Color.cinema
-                if let featured = library.trending.first {
-                    Backdrop(anime: featured).frame(height: 420).blur(radius: 28).opacity(0.38)
-                } else {
-                    RadialGradient(colors: [library.appearance.accent.opacity(0.15), .clear],
-                                   center: .topLeading, startRadius: 0, endRadius: 540)
-                }
-            }.ignoresSafeArea()
-        }
+        .background(Color.cinema)
         .alert("Enable Adult Mode?", isPresented: $confirmAdult) {
             Button("I’m 18 or older") { library.adultMode = true }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Adult sources appear in a separate tab. Watch history stays private.") }
     }
 
-    private var playback: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Episodes", systemImage: "play.circle").font(.bodyText(18).bold()).foregroundStyle(library.appearance.accent)
-            option("Auto-skip openings and endings", $autoSkip)
-            option("Autoplay next episode after 5 seconds", $autoplay)
-            Divider()
-            Label("Controls", systemImage: "hand.tap").font(.bodyText(18).bold()).foregroundStyle(library.appearance.accent)
-            option("Gesture seek", $gesture)
-            HStack {
-                Text("Double-click seek")
-                Spacer()
-                Stepper("\(doubleSeek)s", value: $doubleSeek, in: 5...30, step: 5).disabled(!gesture)
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Settings").font(.ui(13, .semibold)).foregroundStyle(Color.text2).padding(.horizontal, 12)
+            VStack(spacing: 2) {
+                ForEach(Pane.allCases, id: \.self) { pane in
+                    Button { library.preferencesPane = pane } label: {
+                        Label(pane.rawValue, systemImage: pane.icon)
+                            .font(.ui(14, pane == selection ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).frame(height: 34)
+                            .background(pane == selection ? Color.white.opacity(0.1) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(pane == selection ? .isSelected : [])
+                }
             }
-            HStack {
-                Text("Triple-click seek")
-                Spacer()
-                Stepper(tripleSeek == 0 ? "Off" : "\(tripleSeek)s", value: $tripleSeek, in: 0...90, step: 10)
-                    .disabled(!gesture)
-            }
-            Divider()
-            Label("Streaming", systemImage: "wifi").font(.bodyText(18).bold()).foregroundStyle(library.appearance.accent)
-            option("Low data", $lowData)
-            option("Buffer ahead", $bufferAhead)
-            HStack {
-                Text("Default quality")
-                Spacer()
-                QualityPicker(downloads: library.downloads).labelsHidden()
-            }
-            Divider()
-            Label("Progress", systemImage: "clock.arrow.circlepath").font(.bodyText(18).bold()).foregroundStyle(library.appearance.accent)
-            option("Continue Watching on Home", $showHistory)
-            HStack(spacing: 18) {
-                Text("Mark watched at")
-                Slider(value: $threshold, in: 70...100, step: 1).accessibilityLabel("Mark watched at")
-                Text("\(Int(threshold))%").monospacedDigit().frame(width: 50, alignment: .trailing)
+            VStack(spacing: 2) {
+                ForEach([Section.downloads, .modules], id: \.self) { section in
+                    Button { library.navigate(section) } label: {
+                        HStack {
+                            Label(section.rawValue, systemImage: section.icon).font(.ui(14))
+                            Spacer()
+                            Chevron()
+                        }
+                        .padding(.horizontal, 12).frame(height: 34).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(section.rawValue)
+                }
             }
         }
-        .toggleStyle(.switch)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(PressFeedback())
+        .padding(.vertical, 14).padding(.horizontal, 6)
+        .background(Color.cell, in: RoundedRectangle(cornerRadius: Metrics.groupRadius, style: .continuous))
     }
 
-    private func option(_ title: String, _ binding: Binding<Bool>) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Toggle(title, isOn: binding).labelsHidden()
+    private var playback: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            GroupedSection(header: "Episodes") {
+                ToggleRow(title: "Skip openings and endings", isOn: $autoSkip)
+                ToggleRow(title: "Autoplay next episode", detail: "Starts after a 5-second countdown.", isOn: $autoplay)
+            }
+            GroupedSection(header: "Controls", footer: gesture ? nil : "Turn on gesture seek to change the seek steps.") {
+                ToggleRow(title: "Gesture seek", isOn: $gesture)
+                GroupedRow(title: "Double-click seek") {
+                    Stepper("\(doubleSeek)s", value: $doubleSeek, in: 5...30, step: 5).disabled(!gesture).monospacedDigit()
+                }
+                GroupedRow(title: "Triple-click seek") {
+                    Stepper(tripleSeek == 0 ? "Off" : "\(tripleSeek)s", value: $tripleSeek, in: 0...90, step: 10)
+                        .disabled(!gesture).monospacedDigit()
+                }
+            }
+            GroupedSection(header: "Streaming") {
+                ToggleRow(title: "Low data mode", detail: "Prefers adaptive and lower-quality sources.", isOn: $lowData)
+                ToggleRow(title: "Buffer ahead", isOn: $bufferAhead)
+                GroupedRow(title: "Default quality") {
+                    QualityPicker(downloads: library.downloads).labelsHidden().fixedSize()
+                }
+            }
+            GroupedSection(header: "Watch history") {
+                ToggleRow(title: "Continue Watching on Home", isOn: $showHistory)
+                GroupedRow(title: "Mark watched at") {
+                    Slider(value: $threshold, in: 70...100, step: 1).frame(maxWidth: 220).accessibilityLabel("Mark watched at")
+                    Text("\(Int(threshold))%").monospacedDigit().foregroundStyle(Color.text2).frame(width: 40, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    private var privacy: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            GroupedSection(footer: "Pauses history and list updates. Session progress clears when you leave Incognito.") {
+                ToggleRow(title: "Incognito", isOn: $library.incognito)
+            }
+            GroupedSection(footer: "Shows a separate tab for adult sources. Only turn this on if you’re 18 or older.") {
+                ToggleRow(title: "Adult Mode", isOn: Binding(
+                    get: { library.adultMode }, set: { if $0 { confirmAdult = true } else { library.adultMode = false } }
+                ))
+                if library.adultMode {
+                    Button { library.navigate(.adultModules) } label: {
+                        GroupedRow(title: "Manage adult modules") { Chevron() }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressFeedback())
+                }
+            }
         }
     }
 
     private var historySync: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Watch history").font(.bodyText(19).bold())
-            Text("Choose the same iCloud Drive folder on your Mac and iPhone. Saizen saves episode numbers and playback positions there.")
-                .foregroundStyle(.secondary)
-            if library.incognito || library.adultMode { Text("Turn off Incognito and Adult Mode to sync.") }
-            if library.history.connected {
-                Text(library.incognito || library.adultMode ? "Paused in private browsing" : library.history.status)
-                HStack {
-                    Button("Sync now") { library.history.sync() }
-                    Button("Disconnect folder") { library.history.disconnect() }
+        let paused = library.incognito || library.adultMode
+        return VStack(alignment: .leading, spacing: 22) {
+            GroupedSection(header: "Watch history",
+                           footer: "Choose the same iCloud Drive folder on your Mac and iPhone. Saizen saves episode numbers and playback positions there.") {
+                GroupedRow(title: library.history.connected ? "Folder connected" : "No folder chosen",
+                           symbol: library.history.connected ? "checkmark.circle.fill" : "folder",
+                           detail: paused ? (library.history.connected ? "Paused in private browsing" : "Turn off Incognito and Adult Mode to sync.")
+                                          : library.history.status.isEmpty ? nil : library.history.status) {
+                    if library.history.syncing { ProgressView().controlSize(.small) }
                 }
-            } else {
-                Button("Choose folder") {
-                    let picker = NSOpenPanel()
-                    picker.canChooseFiles = false
-                    picker.canChooseDirectories = true
-                    picker.canCreateDirectories = true
-                    if picker.runModal() == .OK, let url = picker.url { library.history.connect(url) }
+                if library.history.connected {
+                    Button { library.history.sync() } label: {
+                        GroupedRow(title: "Sync now", symbol: "arrow.triangle.2.circlepath").contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressFeedback())
+                    .accessibilityLabel("Sync now")
+                    Button { library.history.disconnect() } label: {
+                        GroupedRow(title: "Disconnect folder", symbol: "xmark.circle").foregroundStyle(.red).contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressFeedback())
+                    .accessibilityLabel("Disconnect folder")
+                } else {
+                    Button {
+                        let picker = NSOpenPanel()
+                        picker.canChooseFiles = false
+                        picker.canChooseDirectories = true
+                        picker.canCreateDirectories = true
+                        if picker.runModal() == .OK, let url = picker.url { library.history.connect(url) }
+                    } label: {
+                        GroupedRow(title: "Choose folder", symbol: "folder.badge.plus") { Chevron() }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressFeedback())
+                    .accessibilityLabel("Choose folder")
                 }
-                Text(library.history.status)
             }
-        }.disabled(library.incognito || library.adultMode || library.history.syncing)
+            .disabled(paused || library.history.syncing)
+        }
     }
 }
 
@@ -276,46 +286,53 @@ struct AppearanceSettings: View {
     let sample: Anime?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             let image = sample?.bannerImage ?? sample?.coverImage.large
             Group {
-                if let image { Artwork(url: image) }
-                else { LinearGradient(colors: [appearance.accent.opacity(0.48), .cinema], startPoint: .topTrailing, endPoint: .bottomLeading) }
+                if let image { Artwork(url: image) } else { Color.cell }
             }
-                .frame(height: 112)
-                .overlay(alignment: .bottomLeading) {
-                    Label(sample?.name ?? "Saizen", systemImage: "play.fill")
-                        .foregroundStyle(appearance.accent).padding(12).modifier(GlassChrome()).padding(16)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-            Text("Accent").font(.heading(18))
-            HStack(spacing: 7) {
-                ForEach(Appearance.colors, id: \.0) { name, hex in
-                    Button { appearance.choose(hex) } label: {
-                        Circle().fill(Color(nsColor: Appearance.color(hex))).frame(width: 28, height: 28)
-                    }.buttonStyle(PressFeedback()).help(name).accessibilityLabel(name)
-                }
-                ColorPicker("Custom accent", selection: Binding(get: { appearance.accent },
-                            set: { appearance.choose(NSColor($0)) }), supportsOpacity: false)
-                    .labelsHidden().help("Custom accent")
+            .frame(height: 120)
+            .overlay(alignment: .bottomLeading) {
+                Label(sample?.name ?? "Watch", systemImage: "play.fill").lineLimit(1)
+                    .font(.ui(14, .semibold))
+                    .padding(.horizontal, 16).frame(height: 34)
+                    .foregroundStyle(appearance.foreground)
+                    .background(appearance.accent, in: Capsule())
+                    .padding(16)
             }
-            slider("Hue", $appearance.hue, max: 360)
-            slider("Saturation", $appearance.saturation)
-            slider("Brightness", $appearance.brightness)
-            slider("Contrast", $appearance.contrast)
-            Divider()
-            Text("Navigation bar").font(.heading(18))
-            slider("Transparency", $appearance.glass)
-            Toggle("Liquid Glass", isOn: $appearance.frosted).toggleStyle(.switch)
-            Button("Reset appearance") { appearance.reset() }
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.groupRadius, style: .continuous))
+            .accessibilityHidden(true)
+            GroupedSection(header: "Accent", footer: "Used for the main action and selection.") {
+                GroupedRow(title: "Preset") {
+                    HStack(spacing: 7) {
+                        ForEach(Appearance.colors, id: \.0) { name, hex in
+                            Button { appearance.choose(hex) } label: {
+                                Circle().fill(Color(nsColor: Appearance.color(hex))).frame(width: 22, height: 22)
+                            }.buttonStyle(PressFeedback()).help(name).accessibilityLabel(name)
+                        }
+                        ColorPicker("Custom accent", selection: Binding(get: { appearance.accent },
+                                    set: { appearance.choose(NSColor($0)) }), supportsOpacity: false)
+                            .labelsHidden().help("Custom accent")
+                    }
+                }
+                slider("Hue", $appearance.hue, max: 360)
+                slider("Saturation", $appearance.saturation)
+                slider("Brightness", $appearance.brightness)
+                slider("Contrast", $appearance.contrast)
+            }
+            GroupedSection(header: "Navigation bar") {
+                slider("Transparency", $appearance.glass)
+                ToggleRow(title: "Liquid Glass", isOn: $appearance.frosted)
+            }
+            Button("Reset appearance") { appearance.reset() }.buttonStyle(.bordered)
         }
     }
 
     private func slider(_ label: String, _ value: Binding<Double>, max: Double = 100) -> some View {
-        HStack {
-            Text(label).frame(width: 110, alignment: .leading)
-            Slider(value: value, in: 0...max, step: 1).accessibilityLabel(label)
-            Text("\(Int(value.wrappedValue))" + (max == 360 ? "°" : "%")).monospacedDigit().frame(width: 48)
+        GroupedRow(title: label) {
+            Slider(value: value, in: 0...max, step: 1).frame(maxWidth: 260).accessibilityLabel(label)
+            Text("\(Int(value.wrappedValue))" + (max == 360 ? "°" : "%")).monospacedDigit()
+                .foregroundStyle(Color.text2).frame(width: 44, alignment: .trailing)
         }
     }
 }
@@ -334,12 +351,20 @@ struct Changes: View {
     }
 
     var body: some View {
+        if releases.isEmpty {
+            EmptyState(symbol: "doc.text", title: "No release notes")
+        }
         ForEach(releases, id: \.version) { entry in
-            DisclosureGroup("\(entry.version)  ·  \(entry.title)") {
+            GroupedSection(header: "\(entry.version) · \(entry.date)") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(entry.date).foregroundStyle(.secondary)
-                    ForEach(entry.highlights, id: \.self) { Text($0) }
-                }.padding(.vertical, 8)
+                    Text(entry.title).font(.ui(15, .semibold))
+                    ForEach(entry.highlights, id: \.self) { line in
+                        Text(line).foregroundStyle(Color.text2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .font(.ui(14))
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
