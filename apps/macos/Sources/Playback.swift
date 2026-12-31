@@ -30,6 +30,9 @@ final class Playback {
     private var status: NSKeyValueObservation?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var stallObserver: NSObjectProtocol?
+    private var stallTask: Task<Void, Never>?
+    private var stallAttempts = 0
     private var failed: [StreamCandidate] = []
     private var pendingResume: Double
     private var lastSave = Date.distantPast
@@ -141,8 +144,22 @@ final class Playback {
         timeControl = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
             let status = player.timeControlStatus
             Task { @MainActor in
-                self?.isPlaying = status != .paused
-                self?.waiting = status == .waitingToPlayAtSpecifiedRate
+                guard let self else { return }
+                self.isPlaying = status != .paused
+                self.waiting = status == .waitingToPlayAtSpecifiedRate
+                if status == .waitingToPlayAtSpecifiedRate, self.loaded, !self.ended, let current = self.current, !current.url.isFileURL {
+                    self.scheduleStallRecovery(for: current)
+                } else if status == .playing || status == .paused {
+                    self.stallTask?.cancel()
+                    self.stallTask = nil
+                    if status == .playing { self.stallAttempts = 0 }
+                }
+            }
+        }
+        stallObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self, weak item] _ in
+            MainActor.assumeIsolated {
+                guard let self, let item, self.player.currentItem === item, let current = self.current, !current.url.isFileURL else { return }
+                self.scheduleStallRecovery(for: current, immediate: true)
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self, weak item] _ in
@@ -195,14 +212,100 @@ final class Playback {
         if tracks.isEmpty, let url = stream.subtitle {
             tracks = [SidecarSubtitle(url: url, label: "Subtitles")]
         }
-        guard let first = tracks.first else { return }
         captions = Task { [weak self] in
             let group = try? await item.asset.loadMediaSelectionGroup(for: .legible)
             guard !Task.isCancelled, let self else { return }
-            let embedded = group?.options.contains { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
+            let embeddedOptions = group?.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? []
+            if let remembered = self.rememberedSubtitleChoice(for: stream.moduleId) {
+                switch Self.matchSubtitlePreference(remembered, sidecars: self.tracks, embeddedLabels: embeddedOptions.map(\.displayName)) {
+                case .off:
+                    if let group { item.select(nil, in: group) }
+                    self.embeddedSelection = nil
+                    return
+                case .sidecar(let track):
+                    self.select(track, persist: false)
+                    return
+                case .embedded(let index):
+                    if let group, embeddedOptions.indices.contains(index) {
+                        item.select(embeddedOptions[index], in: group)
+                        self.embeddedSelection = embeddedOptions[index]
+                    }
+                    return
+                case .none:
+                    break
+                }
+            }
+            guard let first = self.tracks.first else { return }
+            let embedded = !embeddedOptions.isEmpty
             let hint = SaizenCaptionPolicy.hint(fromStreamTitle: stream.title)
             if SaizenCaptionPolicy.shouldAutoEnableSidecar(hint: hint, hasRealEmbeddedCaptions: embedded) {
-                self.select(first)
+                self.select(first, persist: false)
+            }
+        }
+    }
+
+    enum SubtitlePreferenceMatch: Equatable {
+        case off
+        case sidecar(SidecarSubtitle)
+        case embedded(Int)
+        case none
+    }
+
+    static func subtitlePreferenceKey(moduleId: String) -> String {
+        "subtitlePref.\(moduleId)"
+    }
+
+    static func matchSubtitlePreference(
+        _ pref: String,
+        sidecars: [SidecarSubtitle],
+        embeddedLabels: [String]
+    ) -> SubtitlePreferenceMatch {
+        if pref == "off" { return .off }
+        if pref.hasPrefix("sidecar:") {
+            let label = String(pref.dropFirst("sidecar:".count))
+            if let exact = sidecars.first(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
+                return .sidecar(exact)
+            }
+        }
+        if pref.hasPrefix("embedded:") {
+            let label = String(pref.dropFirst("embedded:".count))
+            if let idx = embeddedLabels.firstIndex(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
+                return .embedded(idx)
+            }
+        }
+        return .none
+    }
+
+    private func rememberedSubtitleChoice(for moduleId: String) -> String? {
+        guard !privateSession, !moduleId.isEmpty else { return nil }
+        return defaults.string(forKey: Self.subtitlePreferenceKey(moduleId: moduleId))
+    }
+
+    private func saveSubtitleChoice(_ value: String) {
+        guard !privateSession, let moduleId = current?.moduleId, !moduleId.isEmpty else { return }
+        defaults.set(value, forKey: Self.subtitlePreferenceKey(moduleId: moduleId))
+    }
+
+    private func scheduleStallRecovery(for stream: StreamCandidate, immediate: Bool = false) {
+        guard stallTask == nil else { return }
+        stallTask = Task { [weak self] in
+            if !immediate {
+                try? await Task.sleep(for: .seconds(8))
+            }
+            guard !Task.isCancelled, let self, self.current == stream, !self.ended else { return }
+            self.stallTask = nil
+            guard self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate || immediate else { return }
+            if self.stallAttempts < 2 {
+                self.stallAttempts += 1
+                let resumeAt = self.position
+                if resumeAt > 0 {
+                    await self.player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity)
+                }
+                self.player.play()
+                self.scheduleStallRecovery(for: stream, immediate: false)
+            } else {
+                self.pendingResume = max(self.pendingResume, self.position)
+                self.fail(stream)
             }
         }
     }
@@ -217,12 +320,15 @@ final class Playback {
         }
     }
 
-    func select(_ track: SidecarSubtitle?) {
+    func select(_ track: SidecarSubtitle?, persist: Bool = true) {
         captions?.cancel()
         selectedTrack = track
         cues = []
         subtitle = ""
         subtitleFailed = false
+        if persist {
+            saveSubtitleChoice(track.map { "sidecar:\($0.label)" } ?? "off")
+        }
         guard let track, let current, let item = player.currentItem else { return }
         captions = Task { [weak self] in
             do {
@@ -312,7 +418,8 @@ final class Playback {
 
     /// Chooses a caption track that is part of the video, turning off any separate subtitle file.
     func selectEmbedded(_ option: AVMediaSelectionOption?) {
-        select(nil)
+        select(nil, persist: false)
+        saveSubtitleChoice(option.map { "embedded:\($0.displayName)" } ?? "off")
         guard let group = legibleGroup, let item = player.currentItem else { return }
         item.select(option, in: group)
         embeddedSelection = option
@@ -376,6 +483,11 @@ final class Playback {
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
+        stallObserver = nil
+        stallTask?.cancel()
+        stallTask = nil
+        stallAttempts = 0
         player.pause()
         player.replaceCurrentItem(with: nil)
         current = nil
@@ -390,7 +502,7 @@ final class Playback {
         audioSelection = nil
         embeddedCaptions = []
         embeddedSelection = nil
-        select(nil)
+        select(nil, persist: false)
         tracks = []
     }
 }
