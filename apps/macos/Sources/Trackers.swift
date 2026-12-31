@@ -27,7 +27,7 @@ enum ListStatus: String, CaseIterable, Codable {
     }
 }
 
-struct ListEntry: Codable {
+struct ListEntry: Codable, Equatable {
     var status: ListStatus = .current
     var progress = 0
     var score = 0
@@ -369,17 +369,72 @@ final class Trackers {
         }
     }
 
+    /// Merges a local edit with a remote change made on AniList/MAL since the list was last loaded.
+    /// Keeps each side's changed fields; when both changed progress/rewatches, keeps the higher value
+    /// unless the user explicitly lowered progress while remote stayed unchanged.
+    static func resolveConflict(base: ListEntry?, local: ListEntry, remote: ListEntry?) -> (merged: ListEntry, conflict: Bool) {
+        guard let remote, remote != base, remote != local else {
+            return (local, false)
+        }
+        guard let base else {
+            // Entry was created on the website since last load; merge non-zero fields and keep higher progress.
+            let merged = ListEntry(
+                status: local.status,
+                progress: max(local.progress, remote.progress),
+                score: local.score != 0 ? local.score : remote.score,
+                rewatches: max(local.rewatches, remote.rewatches)
+            )
+            return (merged, true)
+        }
+        let status = local.status != base.status ? local.status : remote.status
+        let progress: Int
+        if local.progress != base.progress && remote.progress != base.progress {
+            progress = max(local.progress, remote.progress)
+        } else if local.progress != base.progress {
+            progress = local.progress
+        } else {
+            progress = remote.progress
+        }
+        let score = local.score != base.score ? local.score : remote.score
+        let rewatches: Int
+        if local.rewatches != base.rewatches && remote.rewatches != base.rewatches {
+            rewatches = max(local.rewatches, remote.rewatches)
+        } else if local.rewatches != base.rewatches {
+            rewatches = local.rewatches
+        } else {
+            rewatches = remote.rewatches
+        }
+        let merged = ListEntry(status: status, progress: progress, score: score, rewatches: rewatches)
+        return (merged, merged != local)
+    }
+
     func edit(_ anime: Anime, entry: ListEntry?) async -> Bool {
         guard canEdit(anime), !busy else { return false }
         busy = true
         defer { busy = false }
+        let baseByProvider: [Provider: ListEntry?] = [
+            .aniList: aniEntries[anime.id],
+            .mal: anime.idMal.flatMap { malEntries[$0] }
+        ]
         pending.removeAll { $0.anime.id == anime.id }
         persist()
+        if entry != nil {
+            // Pull latest remote state first so concurrent website edits aren't silently clobbered.
+            await reload()
+        }
         var errors: [String] = []
+        var hadConflict = false
         for provider in signedIn {
             if provider == .aniList && anime.id <= 0 || provider == .mal && anime.idMal == nil { continue }
+            var toWrite = entry
+            if let local = entry {
+                let remote = provider == .aniList ? aniEntries[anime.id] : anime.idMal.flatMap { malEntries[$0] }
+                let resolved = Self.resolveConflict(base: baseByProvider[provider] ?? nil, local: local, remote: remote)
+                toWrite = resolved.merged
+                if resolved.conflict { hadConflict = true }
+            }
             do {
-                try await write(provider, anime: anime, entry: entry, automatic: false)
+                try await write(provider, anime: anime, entry: toWrite, automatic: false)
             } catch { errors.append(provider.rawValue) }
         }
         if !errors.isEmpty {
@@ -387,6 +442,9 @@ final class Trackers {
             return false
         }
         await reload()
+        if hadConflict {
+            message = "Saved your changes and kept newer updates made on the website."
+        }
         return true
     }
 
