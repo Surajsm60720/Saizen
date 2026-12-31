@@ -120,4 +120,67 @@ final class DownloadOfflineTests: XCTestCase {
         XCTAssertEqual(restored[1].status, "paused")
         XCTAssertEqual(restored[2].status, "completed")
     }
+
+    func testRealDownloadQuitReopenStep1Start() async throws {
+        XCTAssertNotEqual(Bundle.main.bundleIdentifier, "app.saizen.mac", "Never touch real downloads")
+        let value = ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"] ?? ""
+        try XCTSkipIf(value.isEmpty, "No loopback fixture configured")
+        let port = try XCTUnwrap(UInt16(value))
+        let queue = DownloadCoordinator.shared
+        queue.updateSettings(["wifiOnly": false])
+        for job in queue.records() where job.mediaId == 987659 {
+            if job.status == "completed" { queue.deleteLibrary(ids: [job.id]) } else { queue.cancel(id: job.id) }
+        }
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("saizen-quit-reopen.pid")
+        try String(ProcessInfo.processInfo.processIdentifier).write(to: marker, atomically: true, encoding: .utf8)
+        let id = try queue.enqueue(options: [
+            "source": "http://127.0.0.1:\(port)/pause-long",
+            "seriesTitle": "Quit Reopen Fixture",
+            "mediaId": 987659,
+            "episode": 1,
+            "kind": "http"
+        ])
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            if let job = queue.records().first(where: { $0.id == id }),
+               job.status == "downloading", job.downloaded > 0 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Download never entered active downloading state")
+    }
+
+    func testRealDownloadQuitReopenStep2Resume() async throws {
+        XCTAssertNotEqual(Bundle.main.bundleIdentifier, "app.saizen.mac", "Never touch real downloads")
+        let value = ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"] ?? ""
+        try XCTSkipIf(value.isEmpty, "No loopback fixture configured")
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("saizen-quit-reopen.pid")
+        let prevPID = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        try XCTSkipIf(prevPID == nil, "Run Step1Start in a prior process first")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let queue = DownloadCoordinator.shared
+        let initial = try XCTUnwrap(queue.records().first(where: { $0.mediaId == 987659 }),
+                                    "Expected in-flight job to survive quit and reopen")
+        if prevPID != String(ProcessInfo.processInfo.processIdentifier) {
+            XCTAssertNotEqual(initial.status, "completed", "Job must be restored in-flight after reopen, not already completed")
+        }
+        defer {
+            if let current = queue.records().first(where: { $0.id == initial.id }) {
+                if current.status == "completed" { queue.deleteLibrary(ids: [current.id]) } else { queue.cancel(id: current.id) }
+            }
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if let job = queue.records().first(where: { $0.id == initial.id }), job.status == "completed" {
+                let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample-test", withExtension: "mp4"))
+                var file: URL?
+                try queue.playLibraryItem(id: job.id) { url, _, _ in file = url }
+                XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(file)), try Data(contentsOf: sample))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Restored download did not complete after reopen")
+    }
 }

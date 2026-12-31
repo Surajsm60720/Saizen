@@ -1167,9 +1167,8 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     try? data.write(to: SaizenStorage.manifestURL, options: .atomic)
   }
 
-  /// Decodes a persisted download manifest after an app relaunch, promoting in-flight
-  /// downloading jobs back to queued while keeping paused and completed jobs intact.
-  public static func decodeRestoredJobs(from url: URL) -> [SaizenDownloadRecord]? {
+  /// Single shared manifest decode + restore path used by both `loadManifest()` on launch and tests.
+  private static func loadDecodedManifest(from url: URL) -> SaizenDownloadManifest? {
     guard let data = try? Data(contentsOf: url),
           var decoded = try? JSONDecoder().decode(SaizenDownloadManifest.self, from: data)
     else { return nil }
@@ -1177,20 +1176,20 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
       decoded.jobs[i].status = "queued"
       decoded.jobs[i].speed = 0
     }
-    return decoded.jobs
+    return decoded
+  }
+
+  /// Decodes a persisted download manifest after an app relaunch, promoting in-flight
+  /// downloading jobs back to queued while keeping paused and completed jobs intact.
+  public static func decodeRestoredJobs(from url: URL) -> [SaizenDownloadRecord]? {
+    loadDecodedManifest(from: url)?.jobs
   }
 
   private func loadManifest() {
-    guard let data = try? Data(contentsOf: SaizenStorage.manifestURL),
-          var decoded = try? JSONDecoder().decode(SaizenDownloadManifest.self, from: data)
-    else {
+    guard let decoded = Self.loadDecodedManifest(from: SaizenStorage.manifestURL) else {
       try? FileManager.default.createDirectory(at: SaizenStorage.defaultDownloadsDir, withIntermediateDirectories: true)
       manifest.folderDisplayPath = SaizenStorage.defaultDownloadsDir.path
       return
-    }
-    for i in decoded.jobs.indices where decoded.jobs[i].status == "downloading" {
-      decoded.jobs[i].status = "queued"
-      decoded.jobs[i].speed = 0
     }
     manifest = decoded
   }

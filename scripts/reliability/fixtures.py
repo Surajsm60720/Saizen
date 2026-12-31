@@ -91,6 +91,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 time.sleep(1.5)
                 data = data[len(data) // 2:]
+            elif name == 'pause-long':
+                self.wfile.write(data[:max(4096, len(data) // 4)])
+                self.wfile.flush()
+                time.sleep(3.5)
+                data = data[max(4096, len(data) // 4):]
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
             pass
