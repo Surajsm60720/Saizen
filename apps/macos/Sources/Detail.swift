@@ -12,6 +12,7 @@ struct Detail: View {
     @State private var sourceEpisode: Int?
     @State private var info: TitleInfo?
     @State private var episodeInfo: EpisodeInfo?
+    @State private var franchise: [Anime] = []
     @State private var themes: ThemeNames.Themes?
     @State private var showAll = false
     @State private var copied = ""
@@ -19,8 +20,14 @@ struct Detail: View {
     @State private var detailsFailed = false
     @State private var retry = 0
 
-    private var count: Int? {
+    private var availableCount: Int? {
         anime.episodeCount ?? episodeInfo?.episodeCount
+    }
+
+    private var count: Int? {
+        let total = anime.episodes ?? episodeInfo?.episodeCount
+        if let total, let avail = availableCount { return max(total, avail) }
+        return total ?? availableCount
     }
 
     private var tab: Binding<Tab> {
@@ -57,12 +64,48 @@ struct Detail: View {
         .task(id: retry) {
             guard anime.id > 0 else { return }
             detailsFailed = false
-            do { info = try await TitleInfo.load(anime.id) }
-            catch { if !Task.isCancelled { detailsFailed = true } }
+            if info == nil, let cached = TitleDetailCache.load(id: anime.id) {
+                info = cached.info
+                if episodeInfo == nil { episodeInfo = cached.episodeInfo }
+                if franchise.isEmpty { franchise = cached.franchise }
+                if themes == nil { themes = cached.themes }
+            }
+            if !library.incognito && !anime.isRestricted {
+                OfflineDownloadMeta.saveTitle(anime)
+            }
+            do {
+                let loaded = try await TitleInfo.load(anime.id)
+                info = loaded
+                if franchise.isEmpty { franchise = loaded.watchOrder(anime) }
+                let fullFranchise = await TitleInfo.loadFranchise(root: anime, seedEdges: loaded.relations.edges)
+                if !Task.isCancelled {
+                    franchise = fullFranchise
+                    if !library.incognito && !anime.isRestricted {
+                        TitleDetailCache(info: loaded, episodeInfo: episodeInfo, franchise: fullFranchise, themes: themes).save(id: anime.id)
+                    }
+                }
+            } catch {
+                if !Task.isCancelled && info == nil { detailsFailed = true }
+            }
         }
-        .task { if anime.id > 0 { episodeInfo = await EpisodeInfo.load(anime.id) } }
+        .task {
+            guard anime.id > 0 else { return }
+            if let loaded = await EpisodeInfo.load(anime.id) {
+                episodeInfo = loaded
+                if !library.incognito && !anime.isRestricted {
+                    TitleDetailCache(info: info, episodeInfo: loaded, franchise: franchise, themes: themes).save(id: anime.id)
+                }
+            }
+        }
         .onChange(of: count) { page = 0 }
-        .task { themes = await ThemeNames.load(anime.idMal) }
+        .task {
+            if let loaded = await ThemeNames.load(anilistId: anime.id > 0 ? anime.id : nil, malId: anime.idMal) {
+                themes = loaded
+                if !library.incognito && !anime.isRestricted {
+                    TitleDetailCache(info: info, episodeInfo: episodeInfo, franchise: franchise, themes: loaded).save(id: anime.id)
+                }
+            }
+        }
         // Not in Incognito or low data mode, because nobody has asked for a video yet.
         .task {
             guard anime.id > 0, !library.incognito, !anime.isRestricted, !UserDefaults.standard.bool(forKey: "lowData"),
@@ -214,9 +257,17 @@ struct Detail: View {
         let job = library.downloads.visible(incognito: library.incognito).first { $0.mediaId == anime.id && $0.episode == number }
         let watched = library.activeHistory.watched[anime.id]?.contains(number) == true ||
             (!library.incognito && (library.trackers.entry(anime)?.progress ?? 0) >= number)
+        let unreleased = availableCount.map { number > $0 } ?? false
         var status: String?
         var tint: Color?
-        if let job {
+        if unreleased {
+            if let next = anime.nextAiringEpisode, next.episode == number {
+                let date = Date(timeIntervalSince1970: next.airingAt)
+                status = "Airs \(date.formatted(date: .abbreviated, time: .shortened))"
+            } else {
+                status = "Not aired yet"
+            }
+        } else if let job {
             status = job.status == "completed" ? "Saved" : "In queue"
         } else if progress?.episode == number, let progress {
             status = progress.position > 0 && progress.duration > progress.position
@@ -224,6 +275,8 @@ struct Detail: View {
             tint = appearance.accent
         } else if watched {
             status = "Watched"
+        } else {
+            status = "Available"
         }
         let subtitle = ["Episode \(number)", meta?.runtime.map { "\($0) min" }, status].compactMap { $0 }.joined(separator: " · ")
         let title = meta?.name ?? "Episode \(number)"
@@ -371,7 +424,7 @@ struct Detail: View {
         if let info {
             let types = Dictionary(info.relations.edges.compactMap { edge in edge.node.map { ($0.id, edge.relationType) } },
                                    uniquingKeysWith: { first, _ in first })
-            let order = info.watchOrder(anime)
+            let order = franchise.count > 1 ? franchise : info.watchOrder(anime)
             if order.count > 1 {
                 SectionHeader(title: "Watch order").padding(.top, 28).padding(.bottom, 6)
                 relationList(order, types: types)
