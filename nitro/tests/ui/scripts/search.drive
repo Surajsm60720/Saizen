@@ -1,0 +1,41 @@
+launch
+wait 2
+screenshot home
+tap Search
+waitfor "Title or keyword" 10
+screenshot search
+tap Filters
+waitfor Genres 8
+screenshot filters
+tap Close
+waitfor "Title or keyword" 8
+type into:"Title or keyword" Frieren
+submit
+waitfor Results 15
+wait 1
+screenshot results
+tap contains:Frieren
+waitfor Episodes 15
+wait 1
+screenshot detail
+tap "Choose source"
+waitfor "No sources available" 12
+screenshot sources
+tap "Manage modules"
+waitfor "Search sources" 10
+wait 1
+screenshot modules
+tap "Add source"
+waitfor "https://" 10
+screenshot add
+tap Close
+tap Schedule
+waitfor Today 10
+tap Today
+wait 1
+screenshot schedule
+tap More
+waitfor "Continue Watching" 10
+screenshot settings
+tap Modules
+waitfor "Search sources" 10

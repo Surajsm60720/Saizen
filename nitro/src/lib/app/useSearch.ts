@@ -163,8 +163,14 @@ export function useSearch(active = true) {
     void runSearch(nextTerm, nextFilters, 1, false)
   }, [active, runSearch])
 
+  const applyFilters = useCallback((next: AnimeSearchFilters, query = term) => {
+    setFilters(next)
+    void runSearch(query, next, 1, false)
+  }, [term, runSearch])
+
   return {
     term,
+    lastQuery,
     setTerm,
     filters,
     results,
@@ -179,10 +185,7 @@ export function useSearch(active = true) {
     activeCount,
     anilistOn,
     runSearch,
-    applyFilters: (next: AnimeSearchFilters) => {
-      setFilters(next)
-      void runSearch(term, next, 1, false)
-    },
+    applyFilters,
     removeChip: (key: string) => {
       const next = removeChip(filters, key)
       setFilters(next)

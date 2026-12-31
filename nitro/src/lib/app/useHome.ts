@@ -7,7 +7,7 @@ import {
   type AnimeMedia
 } from '@/lib/anilist'
 import { latestFranchise, type ContinueEntry } from '@/lib/watch/continue'
-import { getWatchSettings } from '@/lib/watch/settings'
+import { useWatchSettings } from './hooks'
 import { subscribeAuthChanged } from '@/lib/auth'
 import { whenBridgeReady } from '@/lib/native/ready'
 import { listContinueWatching, subscribeContinueWatching } from '@/lib/watch/continue'
@@ -31,7 +31,7 @@ export function useHome() {
   const [anilistOn, setAnilistOn] = useState(false)
   const [listLoading, setListLoading] = useState(false)
   const [franchise, setFranchise] = useState<ContinueEntry | null>(null)
-  const [showContinue, setShowContinue] = useState(true)
+  const { continueWatchingEnabled: showContinue } = useWatchSettings()
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -44,7 +44,6 @@ export function useHome() {
 
   useEffect(() => {
     setFranchise(latestFranchise())
-    setShowContinue(getWatchSettings().continueWatchingEnabled)
     setContinueWatching(listContinueWatching())
   }, [attempt])
 

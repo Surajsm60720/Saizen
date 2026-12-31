@@ -133,6 +133,7 @@ export function useSchedule() {
     weekLabel: weekDays.length ? formatWeekRangeLabel(weekDays) : '',
     isMyList: mode === 'watching',
     ready: mode != null,
+    reload: () => setRefresh(n => n + 1),
     goToday: () => setSelectedDay(localWeekdayIndex())
   }
 }

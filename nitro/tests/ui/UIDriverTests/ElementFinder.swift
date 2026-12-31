@@ -46,12 +46,7 @@ enum ElementFinder {
       if fallback == nil { fallback = element }
       if element.isHittable { return element }
     }
-    if let fallback { return fallback }
-
-    if target.mode == .contains {
-      return scan(target, in: root)
-    }
-    return scan(target, in: root)
+    return fallback
   }
 
   private static func directMatch(_ text: String, in app: XCUIApplication) -> XCUIElement? {
@@ -98,27 +93,14 @@ enum ElementFinder {
   private static func predicate(for target: Target) -> NSPredicate {
     if target.mode == .exact {
       return NSPredicate(
-        format: "label ==[c] %@ OR identifier ==[c] %@ OR title ==[c] %@ OR placeholderValue ==[c] %@",
-        target.text, target.text, target.text, target.text
+        format: "label ==[c] %@ OR identifier ==[c] %@ OR title ==[c] %@ OR placeholderValue ==[c] %@ OR value ==[c] %@",
+        target.text, target.text, target.text, target.text, target.text
       )
     }
     return NSPredicate(
-      format: "label CONTAINS[c] %@ OR identifier CONTAINS[c] %@ OR title CONTAINS[c] %@ OR placeholderValue CONTAINS[c] %@",
-      target.text, target.text, target.text, target.text
+      format: "label CONTAINS[c] %@ OR identifier CONTAINS[c] %@ OR title CONTAINS[c] %@ OR placeholderValue CONTAINS[c] %@ OR value CONTAINS[c] %@",
+      target.text, target.text, target.text, target.text, target.text
     )
-  }
-
-  private static func scan(_ target: Target, in root: XCUIElement) -> XCUIElement? {
-    let query = root.descendants(matching: .any)
-    let count = min(query.count, 250)
-    var fallback: XCUIElement?
-    for index in 0..<count {
-      let element = query.element(boundBy: index)
-      guard element.exists, matches(element, target: target) else { continue }
-      if fallback == nil { fallback = element }
-      if element.isHittable { return element }
-    }
-    return fallback
   }
 
   static func matches(_ element: XCUIElement, target: Target) -> Bool {

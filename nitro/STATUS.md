@@ -1,6 +1,6 @@
 # Saizen native app: status
 
-Updated 30 December 2026. The foundation is built and the app launches on the iOS simulator. **None of the real screens exist yet.** Every route shows a "Coming soon" placeholder.
+Updated 31 December 2026. Home, Search, Schedule and More now open working screens. Search supports filters and opens anime details, episode selection and the source picker. More exposes playback and privacy preferences, installed modules, the catalog and HTTPS source entry. The remaining routes are listed below.
 
 This is the 1.6.0 development baseline. Keep the iOS marketing version at 1.6.0 until the native UI is finalized. The release preflight checks this version.
 
@@ -61,7 +61,7 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 | `bun run typecheck` | Passes |
 | `bun test` | 42 passed |
 | Secret scan self-test | Passes |
-| Simulator launch of the combined app | Tab bar and placeholder render |
+| Release simulator UI | `tests/ui/scripts/search.drive` exercises Home, Search, filters, Frieren details, the empty source picker, Modules, Schedule and Settings |
 | Simulator tests, including live AniList fetch, Keychain and HLS playback | 19 passed on iPhone 17 with iOS 27.2, including the UI kit and player dismissal |
 | Release IPA and device build with libtorrent and VLC | Succeeded with the UI kit and player dismissal fix |
 
@@ -69,17 +69,17 @@ Logs and screenshots are in `.work/evidence/`, which is not tracked by git.
 
 ## What is left
 
-### 1. Build the screens
-Replace the placeholders in each `index.tsx`. `docs/SCREENS.md` has the rules, `docs/design/` has the reference layout, and `../Saizen-NitroUI-preview.temp.html` shows it.
+### 1. Finish the screens
+Replace the remaining placeholders in each `index.tsx`. `docs/SCREENS.md` has the rules and `docs/design/` has the reference layout.
 
 | Folder | Screens | Sheets |
 |---|---|---|
-| `src/screens/browse` | Home, Search, Schedule, Character, Staff, Manga | Search filters |
-| `src/screens/title` | Anime detail | Sources, list edit, collections, download picker |
-| `src/screens/more` | Settings, Accounts, Playback, Downloads, Modules, Appearance, Changelog | Module filters, add module |
+| `src/screens/browse` | Character, Staff, Manga | |
+| `src/screens/title` | | List edit, collections, download picker |
+| `src/screens/more` | Accounts, advanced playback, Downloads, Appearance, Changelog | Module filters |
 | `src/screens/adult` | Adult home, search, title, settings | Source tags |
 
-Start with Search, Anime and Sources to prove the full path from finding a title to playing it.
+Connect the cast and staff cards to their detail screens. Verify the full path from finding a title to playing it with an installed source.
 
 ### 2. Finish the UI test driver
 `tests/ui/drive.sh` builds and can launch an app, but its steps haven't been proven. Use a Release simulator build, or keep the dev server running.
