@@ -240,9 +240,19 @@ struct DownloadBrowser: View {
         }
     }
 
+    static func groupedBySeason(_ jobs: [SaizenDownloadRecord]) -> [(season: String, jobs: [SaizenDownloadRecord])] {
+        Dictionary(grouping: jobs) { record in
+            let trimmed = record.seasonLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Season 1" : trimmed
+        }
+        .map { (season: $0.key, jobs: $0.value.sorted { $0.episode < $1.episode }) }
+        .sorted { $0.season.localizedStandardCompare($1.season) == .orderedAscending }
+    }
+
     @ViewBuilder private func showRows(_ id: Int, _ jobs: [SaizenDownloadRecord]) -> some View {
         let open = !collapsed.contains(id)
         let title = jobs.first?.seriesTitle ?? "Saved"
+        let seasons = Self.groupedBySeason(jobs)
         Button {
             if open { collapsed.insert(id) } else { collapsed.remove(id) }
         } label: {
@@ -263,28 +273,40 @@ struct DownloadBrowser: View {
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityHint("Shows or hides saved episodes")
         if open {
-            ForEach(jobs, id: \.id) { job in
-                HStack(spacing: 12) {
-                    Button { library.playSaved(job) } label: { Image(systemName: "play.fill").font(.ui(13)) }
-                        .buttonStyle(RoundIconButtonStyle(size: 34))
-                        .accessibilityLabel("Play episode \(job.episode)")
-                        .help("Play")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(job.episodeTitle.map { "\(job.episode). \($0)" } ?? "Episode \(job.episode)").font(.ui(14)).lineLimit(1)
-                        Text([size(job.size), job.resolution, job.sourceLabel].compactMap { $0 }.filter { !$0.isEmpty }
-                            .joined(separator: " · "))
-                            .font(.ui(12)).foregroundStyle(Color.text2).lineLimit(1)
-                    }
-                    Spacer()
-                    Button { removal = .episode(job) } label: { Image(systemName: "trash").font(.ui(15)) }
-                        .buttonStyle(PressFeedback()).foregroundStyle(.red)
-                        .accessibilityLabel("Delete episode \(job.episode)")
-                        .help("Delete")
+            let showSeasonHeaders = seasons.count > 1 || (seasons.first?.season != "Season 1")
+            ForEach(seasons, id: \.season) { group in
+                if showSeasonHeaders {
+                    Text(group.season)
+                        .font(.ui(12, .semibold))
+                        .foregroundStyle(Color.text2)
+                        .padding(.leading, 74)
+                        .padding(.trailing, 16)
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
                 }
-                .padding(.leading, 74).padding(.trailing, 16).padding(.vertical, 8)
-                .contextMenu {
-                    Button("Play") { library.playSaved(job) }
-                    Button("Delete…", role: .destructive) { removal = .episode(job) }
+                ForEach(group.jobs, id: \.id) { job in
+                    HStack(spacing: 12) {
+                        Button { library.playSaved(job) } label: { Image(systemName: "play.fill").font(.ui(13)) }
+                            .buttonStyle(RoundIconButtonStyle(size: 34))
+                            .accessibilityLabel("Play episode \(job.episode)")
+                            .help("Play")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(job.episodeTitle.map { "\(job.episode). \($0)" } ?? "Episode \(job.episode)").font(.ui(14)).lineLimit(1)
+                            Text([size(job.size), job.resolution, job.sourceLabel].compactMap { $0 }.filter { !$0.isEmpty }
+                                .joined(separator: " · "))
+                                .font(.ui(12)).foregroundStyle(Color.text2).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { removal = .episode(job) } label: { Image(systemName: "trash").font(.ui(15)) }
+                            .buttonStyle(PressFeedback()).foregroundStyle(.red)
+                            .accessibilityLabel("Delete episode \(job.episode)")
+                            .help("Delete")
+                    }
+                    .padding(.leading, 74).padding(.trailing, 16).padding(.vertical, 8)
+                    .contextMenu {
+                        Button("Play") { library.playSaved(job) }
+                        Button("Delete…", role: .destructive) { removal = .episode(job) }
+                    }
                 }
             }
             if jobs.count > 1 {
@@ -305,6 +327,7 @@ struct DownloadBrowser: View {
     }
 
     private func delete(_ jobs: [SaizenDownloadRecord]) {
+        for job in jobs { OfflineDownloadMeta.removeSubtitles(jobId: job.id) }
         downloads.coordinator.deleteLibrary(ids: jobs.map(\.id))
         downloads.refresh()
         updateUsage()

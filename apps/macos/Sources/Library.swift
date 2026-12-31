@@ -292,10 +292,17 @@ final class Library {
         stop()
         do {
             try DownloadCoordinator.shared.playLibraryItem(id: job.id) { [self] url, _, job in
-                let media = anime ?? Anime.saved(job)
+                let media = anime ?? OfflineDownloadMeta.loadTitle(id: job.mediaId) ?? Anime.saved(job)
+                let savedTracks = OfflineDownloadMeta.loadSubtitles(jobId: job.id)
                 let session = Playback(anime: media, episode: job.episode, history: job.isAdult == true ? privateHistory : activeHistory)
                 player = session
-                session.play(StreamCandidate(url: url, moduleId: "Saved", kind: job.kind == "hls" ? .hls : .mp4))
+                session.play(StreamCandidate(
+                    url: url,
+                    moduleId: "Saved",
+                    kind: job.kind == "hls" ? .hls : .mp4,
+                    subtitle: savedTracks.first?.url,
+                    subtitleTracks: savedTracks
+                ))
             }
         } catch {
             downloads.error = "This download is missing. Check the download folder."

@@ -1171,19 +1171,32 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
     try? data.write(to: SaizenStorage.manifestURL, options: .atomic)
   }
 
+  /// Decodes a persisted download manifest after an app relaunch, promoting in-flight
+  /// downloading jobs back to queued while keeping paused and completed jobs intact.
+  public static func decodeRestoredJobs(from url: URL) -> [SaizenDownloadRecord]? {
+    guard let data = try? Data(contentsOf: url),
+          var decoded = try? JSONDecoder().decode(SaizenDownloadManifest.self, from: data)
+    else { return nil }
+    for i in decoded.jobs.indices where decoded.jobs[i].status == "downloading" {
+      decoded.jobs[i].status = "queued"
+      decoded.jobs[i].speed = 0
+    }
+    return decoded.jobs
+  }
+
   private func loadManifest() {
     guard let data = try? Data(contentsOf: SaizenStorage.manifestURL),
-          let decoded = try? JSONDecoder().decode(SaizenDownloadManifest.self, from: data)
+          var decoded = try? JSONDecoder().decode(SaizenDownloadManifest.self, from: data)
     else {
       try? FileManager.default.createDirectory(at: SaizenStorage.defaultDownloadsDir, withIntermediateDirectories: true)
       manifest.folderDisplayPath = SaizenStorage.defaultDownloadsDir.path
       return
     }
-    manifest = decoded
-    for i in manifest.jobs.indices where manifest.jobs[i].status == "downloading" {
-      manifest.jobs[i].status = "queued"
-      manifest.jobs[i].speed = 0
+    for i in decoded.jobs.indices where decoded.jobs[i].status == "downloading" {
+      decoded.jobs[i].status = "queued"
+      decoded.jobs[i].speed = 0
     }
+    manifest = decoded
   }
 
   private var bookmarkOptions: URL.BookmarkCreationOptions {

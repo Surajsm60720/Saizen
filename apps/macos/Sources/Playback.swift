@@ -226,13 +226,21 @@ final class Playback {
         guard let track, let current, let item = player.currentItem else { return }
         captions = Task { [weak self] in
             do {
-                var request = URLRequest(url: track.url, timeoutInterval: 15)
-                if track.url.host == current.url.host {
-                    request.allHTTPHeaderFields = current.headers
+                let text: String
+                if track.url.isFileURL {
+                    let data = try Data(contentsOf: track.url)
+                    guard let decoded = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+                    text = decoded
+                } else {
+                    var request = URLRequest(url: track.url, timeoutInterval: 15)
+                    if track.url.host == current.url.host {
+                        request.allHTTPHeaderFields = current.headers
+                    }
+                    let (data, response) = try await URLSession.shared.data(for: request)
+                    guard (response as? HTTPURLResponse)?.statusCode == 200,
+                          let decoded = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }
+                    text = decoded
                 }
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200,
-                      let text = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }
                 let parsed = SaizenCaptionPolicy.parseWebVTT(text)
                 guard !parsed.isEmpty else { throw URLError(.cannotDecodeContentData) }
                 guard !Task.isCancelled, let self else { return }

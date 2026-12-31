@@ -1,5 +1,127 @@
 import SwiftUI
 
+enum OfflineDownloadMeta {
+    struct StoredTrack: Codable, Equatable {
+        let label: String
+        let filename: String
+    }
+
+    static var defaultBaseDir: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Saizen", isDirectory: true)
+    }
+
+    static func saveTitle(_ anime: Anime, baseDir: URL = defaultBaseDir) {
+        guard !anime.isRestricted, anime.id != 0 else { return }
+        let dir = baseDir.appendingPathComponent("offline-titles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(anime.id).json")
+        if let data = try? JSONEncoder().encode(anime) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func loadTitle(id: Int, baseDir: URL = defaultBaseDir) -> Anime? {
+        let url = baseDir
+            .appendingPathComponent("offline-titles", isDirectory: true)
+            .appendingPathComponent("\(id).json")
+        guard let data = try? Data(contentsOf: url),
+              let anime = try? JSONDecoder().decode(Anime.self, from: data),
+              !anime.isRestricted else { return nil }
+        return anime
+    }
+
+    static func saveSubtitleFiles(
+        jobId: String,
+        tracks: [(label: String, data: Data)],
+        baseDir: URL = defaultBaseDir
+    ) -> [SidecarSubtitle] {
+        guard !tracks.isEmpty else { return [] }
+        let safeId = jobId.replacingOccurrences(of: "/", with: "_")
+        let dir = baseDir
+            .appendingPathComponent("offline-subtitles", isDirectory: true)
+            .appendingPathComponent(safeId, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var stored: [StoredTrack] = []
+        var out: [SidecarSubtitle] = []
+        for (index, item) in tracks.enumerated() {
+            let filename = "track-\(index).vtt"
+            let fileURL = dir.appendingPathComponent(filename)
+            if (try? item.data.write(to: fileURL, options: .atomic)) != nil {
+                stored.append(StoredTrack(label: item.label, filename: filename))
+                out.append(SidecarSubtitle(url: fileURL, label: item.label))
+            }
+        }
+        if let manifestData = try? JSONEncoder().encode(stored) {
+            try? manifestData.write(to: dir.appendingPathComponent("tracks.json"), options: .atomic)
+        }
+        return out
+    }
+
+    static func loadSubtitles(jobId: String, baseDir: URL = defaultBaseDir) -> [SidecarSubtitle] {
+        let safeId = jobId.replacingOccurrences(of: "/", with: "_")
+        let dir = baseDir
+            .appendingPathComponent("offline-subtitles", isDirectory: true)
+            .appendingPathComponent(safeId, isDirectory: true)
+        let manifestURL = dir.appendingPathComponent("tracks.json")
+        guard let data = try? Data(contentsOf: manifestURL),
+              let stored = try? JSONDecoder().decode([StoredTrack].self, from: data) else { return [] }
+        return stored.compactMap { entry in
+            let url = dir.appendingPathComponent(entry.filename)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return SidecarSubtitle(url: url, label: entry.label)
+        }
+    }
+
+    static func removeSubtitles(jobId: String, baseDir: URL = defaultBaseDir) {
+        let safeId = jobId.replacingOccurrences(of: "/", with: "_")
+        let dir = baseDir
+            .appendingPathComponent("offline-subtitles", isDirectory: true)
+            .appendingPathComponent(safeId, isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    static func seasonLabel(for anime: Anime) -> String {
+        let title = anime.name
+        if let range = title.range(of: #"Season\s+\d+"#, options: [.regularExpression, .caseInsensitive]) {
+            let matched = String(title[range])
+            return matched.prefix(1).uppercased() + matched.dropFirst().lowercased()
+        }
+        if let season = anime.season, !season.isEmpty, let year = anime.seasonYear {
+            return "\(season.capitalized) \(year)"
+        }
+        if let year = anime.seasonYear {
+            return String(year)
+        }
+        return "Season 1"
+    }
+
+    static func fetchAndSaveSubtitles(jobId: String, stream: StreamCandidate, baseDir: URL = defaultBaseDir) async {
+        var tracks = stream.subtitleTracks
+        if tracks.isEmpty, let url = stream.subtitle {
+            tracks = [SidecarSubtitle(url: url, label: "Subtitles")]
+        }
+        guard !tracks.isEmpty else { return }
+        var downloaded: [(label: String, data: Data)] = []
+        for track in tracks.prefix(8) {
+            guard track.url.scheme?.lowercased() == "https" else { continue }
+            var request = URLRequest(url: track.url, timeoutInterval: 15)
+            if track.url.host == stream.url.host {
+                request.allHTTPHeaderFields = stream.headers
+            }
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               !data.isEmpty, data.count <= 4_000_000 {
+                downloaded.append((label: track.label, data: data))
+            }
+        }
+        if !downloaded.isEmpty {
+            _ = saveSubtitleFiles(jobId: jobId, tracks: downloaded, baseDir: baseDir)
+        }
+    }
+}
+
 extension StreamCandidate {
     var isDirectVideo: Bool {
         url.scheme?.lowercased() == "https" && url.host != nil && !url.path.lowercased().hasSuffix(".torrent")
@@ -97,12 +219,21 @@ final class Downloads {
         guard source.isDirectVideo else { throw URLError(.badURL) }
         var payload: [String: Any] = [
             "mediaId": anime.id, "seriesTitle": anime.name, "episode": episode,
+            "seasonLabel": OfflineDownloadMeta.seasonLabel(for: anime),
             "source": source.url.absoluteString, "headers": source.headers, "kind": source.kind == .hls ? "hls" : "http",
             "sourceLabel": source.title ?? source.moduleId, "autoSave": automatic, "isIncognito": incognito, "isAdult": anime.isRestricted
         ]
         payload["poster"] = anime.coverImage.large?.absoluteString
         payload["resolution"] = source.quality
-        _ = try coordinator.enqueue(options: payload)
+        let jobId = try coordinator.enqueue(options: payload)
+        if !incognito && !anime.isRestricted {
+            OfflineDownloadMeta.saveTitle(anime)
+        }
+        if !source.subtitleTracks.isEmpty || source.subtitle != nil {
+            Task.detached(priority: .utility) {
+                await OfflineDownloadMeta.fetchAndSaveSubtitles(jobId: jobId, stream: source)
+            }
+        }
         refresh()
         if !automatic && !resolving { notice = "Episode \(episode) added to Downloads" }
     }
