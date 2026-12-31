@@ -3,6 +3,24 @@ import XCTest
 @testable import Saizen
 
 final class ScreenTests: XCTestCase {
+    func testSpoilersAcrossLabelledLines() {
+        let bio = Biography("""
+        __Devil Fruit:__ Gomu Gomu no Mi
+        ~!__True Devil Fruit:__ Hito Hito no Mi
+        __True Devil Fruit Type:__ Mythical Zoan!~
+        __Bounty:__ ~!3,000,000,000!~
+
+        Captain of the Straw Hats.
+        """)
+        XCTAssertEqual(bio.facts.filter { !$0.spoiler }.map(\.value), ["Gomu Gomu no Mi"])
+        XCTAssertEqual(bio.facts.filter(\.spoiler).map(\.value), ["3,000,000,000"])
+        XCTAssertEqual(bio.parts.filter { !$0.spoiler }.map(\.text), ["Captain of the Straw Hats."])
+        XCTAssertTrue(bio.parts.first { $0.spoiler }?.text.contains("Mythical Zoan") == true)
+        let speech = Biography("She says \"Nya~!\" a lot. ~!She is a spy!~")
+        XCTAssertEqual(speech.parts.map(\.text), ["She says \"Nya~!\" a lot.", "She is a spy"])
+        XCTAssertEqual(speech.parts.map(\.spoiler), [false, true])
+    }
+
     func testBiographyFormattingAndSpoilers() {
         let parts = Biography("**Mage**<br>[A friend](https://example.org) &amp; _others_~!Hidden ending!~After").parts
         XCTAssertEqual(parts.map(\.text), ["Mage\nA friend & others", "Hidden ending", "After"])

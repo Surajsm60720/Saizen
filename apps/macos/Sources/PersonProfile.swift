@@ -25,13 +25,13 @@ struct Biography {
         var links: [Link] = []
         var lines: [String] = []
         let factPattern = try! Regex(#"^\s*(?:__|\*\*)([^_*:\n]{1,32}?)(?::\s*(?:__|\*\*)|(?:__|\*\*)\s*:)\s*(.+?)\s*$"#, as: (Substring, Substring, Substring).self)
-        let linkPattern = try! Regex(#"\[([^\]]+)\]\((https?://[^)\s]+)\)"#, as: (Substring, Substring, Substring).self)
-        for line in (raw ?? "").replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+        let linkPattern = try! Regex(#"\[([^\]]+)\]\(\s*(https?://[^)\s]+)\s*\)"#, as: (Substring, Substring, Substring).self)
+        for line in Biography.markSpoilers(raw ?? "").components(separatedBy: "\n") {
             if let match = line.wholeMatch(of: factPattern) {
                 let value = String(match.output.2)
                 if value.count <= 120 {
-                    let spoiler = value.contains("~!")
-                    let clean = Biography.inline(value.replacingOccurrences(of: "~!", with: "").replacingOccurrences(of: "!~", with: ""))
+                    let spoiler = value.contains(Biography.open)
+                    let clean = Biography.inline(value.filter { $0 != Biography.open && $0 != Biography.close })
                     let label = String(match.output.1).trimmingCharacters(in: .whitespaces)
                     if !clean.isEmpty, !facts.contains(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
                         facts.append(Fact(label: label, value: clean, spoiler: spoiler))
@@ -62,16 +62,50 @@ struct Biography {
         var result: [Part] = []
         var spoiler = false
         while !remaining.isEmpty {
-            let marker = remaining.range(of: spoiler ? "!~" : "~!")
-            let part = remaining[..<(marker?.lowerBound ?? remaining.endIndex)].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !part.isEmpty { result.append(Part(text: part, spoiler: spoiler)) }
+            let marker = remaining.firstIndex(of: spoiler ? Biography.close : Biography.open)
+            let part = remaining[..<(marker ?? remaining.endIndex)].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !part.isEmpty {
+                // Lines of one spoiler were marked separately. Show them together.
+                if spoiler, let last = result.last, last.spoiler {
+                    result[result.count - 1] = Part(text: last.text + "\n" + part, spoiler: true)
+                } else {
+                    result.append(Part(text: part, spoiler: spoiler))
+                }
+            }
             guard let marker else { break }
-            remaining = remaining[marker.upperBound...]
+            remaining = remaining[remaining.index(after: marker)...]
             spoiler.toggle()
         }
         parts = result
         self.facts = facts
         self.links = links
+    }
+
+    private static let open: Character = "\u{1}"
+    private static let close: Character = "\u{2}"
+
+    /// Replaces AniList's `~!` and `!~` with private markers around every line of a spoiler,
+    /// so reading one line at a time can't expose part of it.
+    private static func markSpoilers(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: "\r\n", with: "\n").filter { $0 != open && $0 != close }
+        func hide(_ body: Substring) -> String {
+            body.filter { $0 != open && $0 != close }.split(separator: "\n", omittingEmptySubsequences: false)
+                .map { $0.allSatisfy(\.isWhitespace) ? "" : "\(open)\($0)\(close)" }.joined(separator: "\n")
+        }
+        let pair = try! Regex(#"~!((?:(?!~!)[\s\S])*?)!~"#, as: (Substring, Substring).self)
+        text = text.replacing(pair) { hide($0.output.1) }
+        // Hide the rest after an opening marker nobody closed. "Nya~!" is speech, not a marker.
+        var search = text.startIndex
+        while let marker = text.range(of: "~!", range: search..<text.endIndex) {
+            let speech = marker.lowerBound > text.startIndex && (text[text.index(before: marker.lowerBound)].isLetter
+                || text[text.index(before: marker.lowerBound)].isNumber)
+            if !speech {
+                text = text[..<marker.lowerBound] + hide(text[marker.upperBound...])
+                break
+            }
+            search = marker.upperBound
+        }
+        return text
     }
 
     /// Strips HTML, entities, links and emphasis markers from AniList markdown.
