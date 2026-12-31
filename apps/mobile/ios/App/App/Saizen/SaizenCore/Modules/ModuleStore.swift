@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct InstalledModule: Codable, Equatable, Sendable {
@@ -12,6 +13,8 @@ public struct InstalledModule: Codable, Equatable, Sendable {
   /// Legacy rows may still store an absolute path — resolve via `ModuleStore.resolvedScriptURL`.
   public var scriptPath: String
   public var nsfw: Bool
+  /// SHA-256 hex digest recorded at install/update time to detect unexpected script modification.
+  public var scriptSha256: String?
 
   public init(
     id: String,
@@ -22,7 +25,8 @@ public struct InstalledModule: Codable, Equatable, Sendable {
     order: Int,
     lastSuccessAt: Date? = nil,
     scriptPath: String,
-    nsfw: Bool = false
+    nsfw: Bool = false,
+    scriptSha256: String? = nil
   ) {
     self.id = id
     self.name = name
@@ -33,10 +37,11 @@ public struct InstalledModule: Codable, Equatable, Sendable {
     self.lastSuccessAt = lastSuccessAt
     self.scriptPath = scriptPath
     self.nsfw = nsfw
+    self.scriptSha256 = scriptSha256
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, name, scriptUrl, baseUrl, enabled, order, lastSuccessAt, scriptPath, nsfw
+    case id, name, scriptUrl, baseUrl, enabled, order, lastSuccessAt, scriptPath, nsfw, scriptSha256
   }
 
   public init(from decoder: Decoder) throws {
@@ -50,6 +55,7 @@ public struct InstalledModule: Codable, Equatable, Sendable {
     lastSuccessAt = try c.decodeIfPresent(Date.self, forKey: .lastSuccessAt)
     scriptPath = try c.decodeIfPresent(String.self, forKey: .scriptPath) ?? ""
     nsfw = try c.decodeIfPresent(Bool.self, forKey: .nsfw) ?? false
+    scriptSha256 = try c.decodeIfPresent(String.self, forKey: .scriptSha256)
   }
 }
 
@@ -61,6 +67,7 @@ public enum ModuleStoreError: Error, LocalizedError {
   case emptyName
   case persistFailed
   case catalogUrlNotScript
+  case integrityMismatch(String)
 
   public var errorDescription: String? {
     switch self {
@@ -78,6 +85,8 @@ public enum ModuleStoreError: Error, LocalizedError {
       return "Failed to persist module library"
     case .catalogUrlNotScript:
       return "That URL is a module catalog (index.json), not a script. Add it under Extra catalog URL, turn on Show NSFW, then Install Hstream from Browse."
+    case .integrityMismatch(let id):
+      return "Installed script for \(id) changed unexpectedly on disk. Reinstall or update it to verify."
     }
   }
 }
@@ -140,6 +149,15 @@ public final class ModuleStore: @unchecked Sendable {
 
   /// Returns UTF-8 script source, re-downloading from `scriptUrl` if the cache
   /// file is missing or a stale NSFW script lacks Adult catalog helpers.
+  public static func sha256Hex(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  public static func verifyIntegrity(data: Data, expectedSha256: String?) -> Bool {
+    guard let expected = expectedSha256, !expected.isEmpty else { return true }
+    return sha256Hex(data) == expected
+  }
+
   public func loadScriptSource(for moduleId: String) async throws -> String {
     let module: InstalledModule = try {
       lock.lock()
@@ -154,6 +172,9 @@ public final class ModuleStore: @unchecked Sendable {
     if let data = try? Data(contentsOf: fileURL),
        let source = String(data: data, encoding: .utf8),
        !source.isEmpty {
+      guard Self.verifyIntegrity(data: data, expectedSha256: module.scriptSha256) else {
+        throw ModuleStoreError.integrityMismatch(module.id)
+      }
       let looksCurrent =
         source.contains("function searchResults")
         && (
@@ -328,6 +349,7 @@ public final class ModuleStore: @unchecked Sendable {
         nsfw ? "1" : "0"
       )
 
+      let digest = Self.sha256Hex(data)
       if let idx = modules.firstIndex(where: { $0.id == id }) {
         modules[idx].name = name
         modules[idx].scriptUrl = url.absoluteString
@@ -335,6 +357,7 @@ public final class ModuleStore: @unchecked Sendable {
         modules[idx].scriptPath = fileName
         modules[idx].enabled = true
         modules[idx].nsfw = nsfw
+        modules[idx].scriptSha256 = digest
       } else {
         let order = modules.map(\.order).max().map { $0 + 1 } ?? 0
         modules.append(
@@ -347,7 +370,8 @@ public final class ModuleStore: @unchecked Sendable {
             order: order,
             lastSuccessAt: nil,
             scriptPath: fileName,
-            nsfw: nsfw
+            nsfw: nsfw,
+            scriptSha256: digest
           )
         )
       }

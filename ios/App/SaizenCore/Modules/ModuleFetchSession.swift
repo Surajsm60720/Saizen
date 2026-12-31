@@ -186,10 +186,34 @@ public final class ModuleFetchSession: @unchecked Sendable {
     }
   }
 
+  /// Blocks loopback, link-local, private RFC1918/ULA addresses, and OAuth/tracker hosts
+  /// so untrusted source scripts cannot reach local services or user account origins.
+  public static func isDisallowedHost(_ rawHost: String) -> Bool {
+    let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    if host.isEmpty { return true }
+    if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+    if host == "::1" || host == "0.0.0.0" || host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") {
+      return true
+    }
+    let trackerHosts = ["anilist.co", "myanimelist.net"]
+    for blocked in trackerHosts where host == blocked || host.hasSuffix("." + blocked) {
+      return true
+    }
+    let octets = host.split(separator: ".").compactMap { Int($0) }
+    if octets.count == 4 && octets.allSatisfy({ (0...255).contains($0) }) {
+      let a = octets[0], b = octets[1]
+      if a == 127 || a == 10 || a == 0 { return true }
+      if a == 169 && b == 254 { return true }
+      if a == 192 && b == 168 { return true }
+      if a == 172 && (16...31).contains(b) { return true }
+    }
+    return false
+  }
+
   fileprivate func validateURL(_ url: URL) throws {
     guard let scheme = url.scheme?.lowercased(), scheme == "https" else { throw ModuleFetchError.nonHttps }
     guard let host = url.host?.lowercased(), !host.isEmpty else { throw ModuleFetchError.nonHttps }
-    if deniedHosts.contains(host) { throw ModuleFetchError.hostDenied(host) }
+    if Self.isDisallowedHost(host) || deniedHosts.contains(host) { throw ModuleFetchError.hostDenied(host) }
     lock.lock()
     let allowed = allowedHosts.contains(host)
     lock.unlock()
