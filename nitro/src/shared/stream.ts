@@ -83,6 +83,9 @@ export interface ModuleCatalogEntry {
   quality?: string | null
   /** Adult / NSFW source — hidden unless Show NSFW is on. */
   nsfw?: boolean | null
+  language?: string | null
+  /** The library's own daily check. Missing when a catalog has none. */
+  health?: 'working' | 'unchecked' | null
 }
 
 /** Module installed via SaizenModules bridge; script cached on device. */

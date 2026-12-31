@@ -331,17 +331,10 @@ final class Modules {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        let urls = [ModuleLibraryClient.catalogURL] + extra
-        var results = Array<[ModuleCatalogEntry]?>(repeating: nil, count: urls.count)
-        await withTaskGroup(of: (Int, [ModuleCatalogEntry]?).self) { group in
-            for (index, url) in urls.enumerated() {
-                group.addTask { (index, try? await ModuleLibraryClient.fetchCatalog(from: url)) }
-            }
-            for await (index, entries) in group { results[index] = entries }
-        }
+        let result = await ModuleLibraryClient.loadCatalogs()
         guard !Task.isCancelled else { return }
-        unavailableCatalogs = urls.indices.filter { results[$0] == nil }.map { urls[$0] }
-        catalog = eligible(ModuleLibraryClient.merge(results.compactMap { $0 }))
+        unavailableCatalogs = result.unavailable
+        catalog = eligible(result.entries)
     }
 
     func eligible(_ entries: [ModuleCatalogEntry]) -> [ModuleCatalogEntry] {

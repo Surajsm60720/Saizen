@@ -29,6 +29,34 @@ enum ModuleReliabilityTests {
     let merged = ModuleLibraryClient.merge([[], [custom], [custom]])
     precondition(merged.first?.id == "extra" && merged.filter { $0.id == "extra" }.count == 1)
     precondition(ModuleLibraryClient.merge([]).count >= 3)
+    precondition(ModuleLibraryClient.merge([[custom]], backups: false).count == 1)
+
+    let registry = """
+    {"modules":[
+      {"id":"slow","name":"Slow","category":"anime"},{"id":"animegg","name":"AnimeGG","category":"anime"},
+      {"id":"gone","name":"Gone","category":"anime"},{"id":"book","name":"Book","category":"mangas"},
+      {"id":"peer","name":"Peer","category":"anime"},{"id":"plain","name":"Plain","category":"anime"},
+      {"id":"new","name":"New","category":"anime"},{"id":"mix-shirox","name":"Mix","category":"anime"},
+      {"id":"mix","name":"Mix","category":"movies/shows/anime"},{"id":"old","name":"Old","category":"anime"}]}
+    """
+    func manifest(_ id: String, _ type: String = "anime", _ stream: String = "HLS", _ scheme: String = "https", async: Bool = true) -> String {
+      "\"\(id)\":{\"sourceName\":\"\(id)\",\"type\":\"\(type)\",\"streamType\":\"\(stream)\",\"language\":\"English\",\"scriptUrl\":\"\(scheme)://example.org/\(id).js\",\"asyncJS\":\(async)}"
+    }
+    let manifests = "{\"modules\":{" + [
+      manifest("slow"), manifest("animegg", "anime", "mp4"), manifest("gone"), manifest("book", "mangas", "mangas"),
+      manifest("peer", "anime", "Torrent"), manifest("plain", "anime", "HLS", "http"), manifest("mix-shirox"),
+      manifest("mix", "shows/movies"), manifest("old", async: false)
+    ].joined(separator: ",") + "}}"
+    let checks = #"{"modules":{"slow":{"status":"unknown"},"animegg":{"status":"working"},"gone":{"status":"broken"},"mix":{"status":"working"}}}"#
+    func library(_ checks: String) -> [ModuleCatalogEntry] {
+      try! ModuleLibraryClient.libraryEntries(registry: Data(registry.utf8), manifests: Data(manifests.utf8), checks: Data(checks.utf8))
+    }
+    let entries = library(checks)
+    precondition(entries.map(\.id) == ["backup-animegg", "mix", "slow"])
+    precondition(entries.map(\.health) == ["working", "working", "unchecked"])
+    precondition(entries.allSatisfy { $0.type == "anime" && $0.status == "active" && $0.nsfw == false && $0.language == "English" })
+    precondition(entries[0].streamType == "MP4" && entries[0].scriptUrl.hasSuffix("/animegg.js"))
+    precondition(library("").map(\.id) == ["slow", "backup-animegg", "gone", "mix"])
     let legacy = "https://raw.githubusercontent.com/Surajsm60720/saizen-modules/main/"
     for file in ["index.json", "hstream.js", "haho.js", "hentaimama.js", "hentaihaven.js"] {
       let url = URL(string: legacy + file)!

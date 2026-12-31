@@ -607,6 +607,8 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     if let status = e.status { dict["status"] = status }
     if let type = e.type { dict["type"] = type }
     if let quality = e.quality { dict["quality"] = quality }
+    if let language = e.language { dict["language"] = language }
+    if let health = e.health { dict["health"] = health }
     return dict
   }
 
