@@ -25,6 +25,9 @@ import {
   fetchAniListGenres as alGenres,
   fetchCharacter as alCharacter,
   fetchStaff as alStaff,
+  fetchCharacterMediaPage as alCharacterMediaPage,
+  fetchStaffCharactersPage as alStaffCharactersPage,
+  fetchStaffMediaPage as alStaffMediaPage,
   fetchMediaRelations as alRelations,
   type AniSeason,
   type SearchAnimeOpts
@@ -121,6 +124,21 @@ export function fetchCharacter(id: number) {
 
 export function fetchStaff(id: number) {
   return id < 0 ? jikanFetchStaff(-id) : alStaff(id)
+}
+
+export async function fetchCharacterMediaPage(id: number, page: number) {
+  if (id < 0) return { edges: [], hasNextPage: false }
+  return alCharacterMediaPage(id, page)
+}
+
+export async function fetchStaffCharactersPage(id: number, page: number) {
+  if (id < 0) return { edges: [], hasNextPage: false }
+  return alStaffCharactersPage(id, page)
+}
+
+export async function fetchStaffMediaPage(id: number, page: number) {
+  if (id < 0) return { edges: [], hasNextPage: false }
+  return alStaffMediaPage(id, page)
 }
 
 export function fetchMediaRelations(id: number) {

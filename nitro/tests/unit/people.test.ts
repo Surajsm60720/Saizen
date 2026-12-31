@@ -137,4 +137,37 @@ describe('catalog identity', () => {
     expect(characterVoices(detail).map((voice) => voice.id)).toEqual([-4])
     expect(mapJikanPersonDetail({ mal_id: 4, voices: [{ character: { mal_id: 2 } }] }).characters?.edges?.[0]?.node?.id).toBe(-2)
   })
+  test('career paging loads extra pages for AniList ids and stops cleanly for MAL ids', async () => {
+    const charPage = spyOn(client, 'fetchCharacterMediaPage').mockResolvedValue({
+      edges: [{ characterRole: 'MAIN', node: { id: 101, type: 'ANIME' } }],
+      hasNextPage: true,
+    })
+    const staffChars = spyOn(client, 'fetchStaffCharactersPage').mockResolvedValue({
+      edges: [{ role: 'MAIN', node: { id: 201, name: { full: 'Fern' } } }],
+      hasNextPage: false,
+    })
+    const staffMedia = spyOn(client, 'fetchStaffMediaPage').mockResolvedValue({
+      edges: [{ staffRole: 'Director', node: { id: 301, type: 'ANIME' } }],
+      hasNextPage: true,
+    })
+    spies.push(charPage, staffChars, staffMedia)
+
+    const routed = await import('@/lib/catalog/routed')
+    expect(await routed.fetchCharacterMediaPage(10, 2)).toEqual({
+      edges: [{ characterRole: 'MAIN', node: { id: 101, type: 'ANIME' } }],
+      hasNextPage: true,
+    })
+    expect(await routed.fetchStaffCharactersPage(20, 2)).toEqual({
+      edges: [{ role: 'MAIN', node: { id: 201, name: { full: 'Fern' } } }],
+      hasNextPage: false,
+    })
+    expect(await routed.fetchStaffMediaPage(20, 2)).toEqual({
+      edges: [{ staffRole: 'Director', node: { id: 301, type: 'ANIME' } }],
+      hasNextPage: true,
+    })
+    // Negative MAL ids do not page AniList
+    expect(await routed.fetchCharacterMediaPage(-10, 2)).toEqual({ edges: [], hasNextPage: false })
+    expect(await routed.fetchStaffCharactersPage(-20, 2)).toEqual({ edges: [], hasNextPage: false })
+    expect(await routed.fetchStaffMediaPage(-20, 2)).toEqual({ edges: [], hasNextPage: false })
+  })
 })

@@ -694,7 +694,10 @@ export interface AniCharacter {
   dateOfBirth?: AnimeFuzzyDate | null
   favourites?: number | null
   siteUrl?: string | null
-  media?: { edges?: CharacterMediaEdge[] | null } | null
+  media?: {
+    pageInfo?: { hasNextPage?: boolean | null } | null
+    edges?: CharacterMediaEdge[] | null
+  } | null
 }
 
 export interface StaffCharacterEdge {
@@ -723,8 +726,14 @@ export interface AniStaff {
   dateOfBirth?: AnimeFuzzyDate | null
   favourites?: number | null
   siteUrl?: string | null
-  characters?: { edges?: StaffCharacterEdge[] | null } | null
-  staffMedia?: { edges?: StaffMediaEdge[] | null } | null
+  characters?: {
+    pageInfo?: { hasNextPage?: boolean | null } | null
+    edges?: StaffCharacterEdge[] | null
+  } | null
+  staffMedia?: {
+    pageInfo?: { hasNextPage?: boolean | null } | null
+    edges?: StaffMediaEdge[] | null
+  } | null
 }
 
 /** Slim media + one-hop relations for franchise BFS. */
@@ -785,6 +794,7 @@ export async function fetchCharacter(id: number): Promise<AniCharacter | null> {
         favourites
         siteUrl
         media(page: 1, perPage: 25, sort: [POPULARITY_DESC]) {
+          pageInfo { hasNextPage }
           edges {
             characterRole
             voiceActors(language: JAPANESE, sort: [RELEVANCE]) {
@@ -828,6 +838,7 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
         favourites
         siteUrl
         characters(page: 1, perPage: 25, sort: [FAVOURITES_DESC]) {
+          pageInfo { hasNextPage }
           edges {
             role
             node {
@@ -847,6 +858,7 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
           }
         }
         staffMedia(page: 1, perPage: 25, sort: [START_DATE_DESC]) {
+          pageInfo { hasNextPage }
           edges {
             staffRole
             node {
@@ -868,4 +880,120 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
   const result = await anilist.query(query, { id }).toPromise()
   if (result.error) throw result.error
   return (result.data?.Staff ?? null) as AniStaff | null
+}
+
+export async function fetchCharacterMediaPage(
+  id: number,
+  page: number
+): Promise<{ edges: CharacterMediaEdge[]; hasNextPage: boolean }> {
+  const query = `
+    query ($id: Int, $page: Int) {
+      Character(id: $id) {
+        media(page: $page, perPage: 25, sort: [POPULARITY_DESC]) {
+          pageInfo { hasNextPage }
+          edges {
+            characterRole
+            voiceActors(language: JAPANESE, sort: [RELEVANCE]) {
+              id
+              name { full }
+              image { large }
+            }
+            node {
+              id
+              isAdult
+              type
+              format
+              status
+              averageScore
+              seasonYear
+              title { romaji english native userPreferred }
+              coverImage { extraLarge large medium color }
+            }
+          }
+        }
+      }
+    }
+  `
+  const result = await anilist.query(query, { id, page }).toPromise()
+  if (result.error) throw result.error
+  const media = result.data?.Character?.media
+  return {
+    edges: (media?.edges ?? []) as CharacterMediaEdge[],
+    hasNextPage: Boolean(media?.pageInfo?.hasNextPage)
+  }
+}
+
+export async function fetchStaffCharactersPage(
+  id: number,
+  page: number
+): Promise<{ edges: StaffCharacterEdge[]; hasNextPage: boolean }> {
+  const query = `
+    query ($id: Int, $page: Int) {
+      Staff(id: $id) {
+        characters(page: $page, perPage: 25, sort: [FAVOURITES_DESC]) {
+          pageInfo { hasNextPage }
+          edges {
+            role
+            node {
+              id
+              name { full }
+              image { large }
+            }
+            media {
+              id
+              isAdult
+              type
+              format
+              seasonYear
+              title { romaji english native userPreferred }
+              coverImage { extraLarge large medium color }
+            }
+          }
+        }
+      }
+    }
+  `
+  const result = await anilist.query(query, { id, page }).toPromise()
+  if (result.error) throw result.error
+  const chars = result.data?.Staff?.characters
+  return {
+    edges: (chars?.edges ?? []) as StaffCharacterEdge[],
+    hasNextPage: Boolean(chars?.pageInfo?.hasNextPage)
+  }
+}
+
+export async function fetchStaffMediaPage(
+  id: number,
+  page: number
+): Promise<{ edges: StaffMediaEdge[]; hasNextPage: boolean }> {
+  const query = `
+    query ($id: Int, $page: Int) {
+      Staff(id: $id) {
+        staffMedia(page: $page, perPage: 25, sort: [START_DATE_DESC]) {
+          pageInfo { hasNextPage }
+          edges {
+            staffRole
+            node {
+              id
+              isAdult
+              type
+              format
+              status
+              averageScore
+              seasonYear
+              title { romaji english native userPreferred }
+              coverImage { extraLarge large medium color }
+            }
+          }
+        }
+      }
+    }
+  `
+  const result = await anilist.query(query, { id, page }).toPromise()
+  if (result.error) throw result.error
+  const staffMedia = result.data?.Staff?.staffMedia
+  return {
+    edges: (staffMedia?.edges ?? []) as StaffMediaEdge[],
+    hasNextPage: Boolean(staffMedia?.pageInfo?.hasNextPage)
+  }
 }
