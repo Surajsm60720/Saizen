@@ -101,4 +101,60 @@ final class HomeSearchTests: XCTestCase {
         XCTAssertEqual(library.topGenres, ["Fantasy", "Adventure"])
         XCTAssertEqual(library.prequelsSequels.map(\.id), [154587])
     }
+
+    func testFallbackFiltersBeforePagination() async throws {
+        let pages: [Int: ([Anime], Bool)] = [
+            1: ([
+                sampleAnime(id: -1, idMal: 1, genres: ["Comedy"]),
+                sampleAnime(id: -2, idMal: 2, genres: ["Action"])
+            ], true),
+            2: ([
+                sampleAnime(id: -3, idMal: 3, genres: ["Fantasy", "Drama"]),
+                sampleAnime(id: -4, idMal: 4, genres: ["Fantasy"])
+            ], true),
+            3: ([
+                sampleAnime(id: -5, idMal: 5, genres: ["Fantasy", "Adventure"]),
+                sampleAnime(id: -6, idMal: 6, genres: ["Fantasy"])
+            ], false)
+        ]
+
+        var filters = SearchFilters()
+        filters.genres = ["Fantasy"]
+        filters.season = "FALL"
+
+        let page1 = try await Fallback.search("", filters: filters, page: 1, perPage: 3) { p in
+            pages[p] ?? ([], false)
+        }
+        XCTAssertEqual(page1.items.map(\.id), [-3, -4, -5])
+        XCTAssertTrue(page1.more)
+
+        let page2 = try await Fallback.search("", filters: filters, page: 2, perPage: 3) { p in
+            pages[p] ?? ([], false)
+        }
+        XCTAssertEqual(page2.items.map(\.id), [-6])
+        XCTAssertFalse(page2.more)
+    }
+
+    func testCollectFilteredPagesCrossesPagesForMembership() async throws {
+        let myList: Set<Int> = [20, 30, 31]
+        let pages: [Int: ([Anime], Bool)] = [
+            1: ([sampleAnime(id: 10), sampleAnime(id: 11)], true),
+            2: ([sampleAnime(id: 20), sampleAnime(id: 21)], true),
+            3: ([sampleAnime(id: 30), sampleAnime(id: 31)], true),
+            4: ([sampleAnime(id: 40)], false)
+        ]
+
+        let batch = try await Library.collectFilteredPages(
+            startPage: 1,
+            existingIDs: [],
+            minCount: 3,
+            maxPages: 5,
+            include: { myList.contains($0.id) },
+            fetchPage: { p in pages[p] ?? ([], false) }
+        )
+
+        XCTAssertEqual(batch.items.map(\.id), [20, 30, 31])
+        XCTAssertEqual(batch.lastPage, 3)
+        XCTAssertTrue(batch.more)
+    }
 }

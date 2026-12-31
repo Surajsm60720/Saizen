@@ -383,6 +383,38 @@ final class Library {
         navigate(.search)
     }
 
+    static func collectFilteredPages(
+        startPage: Int,
+        existingIDs: Set<Int>,
+        minCount: Int = 12,
+        maxPages: Int = 5,
+        include: (Anime) -> Bool,
+        fetchPage: (Int) async throws -> (items: [Anime], more: Bool)
+    ) async throws -> (items: [Anime], lastPage: Int, more: Bool) {
+        var collected: [Anime] = []
+        var known = existingIDs
+        var current = startPage
+        var lastFetched = startPage
+        var hasNext = true
+        var fetched = 0
+
+        while fetched < maxPages && hasNext {
+            try Task.checkCancellation()
+            let response = try await fetchPage(current)
+            lastFetched = current
+            hasNext = response.more
+            fetched += 1
+            for item in response.items where include(item) {
+                if known.insert(item.id).inserted {
+                    collected.append(item)
+                }
+            }
+            if collected.count >= minCount { break }
+            current += 1
+        }
+        return (collected, lastFetched, hasNext)
+    }
+
     func search(more: Bool = false) async {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         searchError = false
@@ -396,23 +428,39 @@ final class Library {
         guard searching else { return }
         let target = more ? page + 1 : 1
         let requestedFilters = filters
+        let filterMembership = !incognito && requestedFilters.membership != "Any"
+        let wantInList = requestedFilters.membership == "In my list"
         do {
             if !more { try await Task.sleep(for: .milliseconds(320)) }
-            let response: (items: [Anime], more: Bool)
-            do {
-                response = try await Catalog.searchPage(term: term, filters: requestedFilters, page: target)
-                searchFallback = false
-            } catch {
-                try Task.checkCancellation()
-                response = try await Fallback.search(term, filters: requestedFilters, page: target)
-                searchFallback = true
-            }
+            var usedFallback = searchFallback
+            let batch = try await Self.collectFilteredPages(
+                startPage: target,
+                existingIDs: Set(results.map(\.id)),
+                minCount: filterMembership ? 12 : 1,
+                maxPages: filterMembership ? 5 : 1,
+                include: { [trackers] anime in
+                    guard filterMembership else { return true }
+                    return trackers.contains(anime) == wantInList
+                },
+                fetchPage: { pageNum in
+                    do {
+                        let pageResult = try await Catalog.searchPage(term: term, filters: requestedFilters, page: pageNum)
+                        usedFallback = false
+                        return pageResult
+                    } catch {
+                        try Task.checkCancellation()
+                        let fallbackResult = try await Fallback.search(term, filters: requestedFilters, page: pageNum)
+                        usedFallback = true
+                        return fallbackResult
+                    }
+                }
+            )
             try Task.checkCancellation()
             guard term == query.trimmingCharacters(in: .whitespacesAndNewlines), filters == requestedFilters else { return }
-            let known = Set(results.map(\.id))
-            results += response.items.filter { !known.contains($0.id) }
-            hasMore = response.more
-            page = target
+            searchFallback = usedFallback
+            results += batch.items
+            hasMore = batch.more
+            page = batch.lastPage
         } catch {
             if Task.isCancelled { return }
             searchError = true
