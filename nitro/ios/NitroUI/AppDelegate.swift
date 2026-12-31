@@ -16,11 +16,12 @@ final class AppDelegate: NitroUIAppDelegate {
   ) -> Bool {
     SaizenCoreBridge.ensureStorage()
     SaizenCoreBridge.start()
-    if let url = launchOptions?[.url] as? URL {
-      _ = SaizenCoreBridge.handleIncomingURL(url)
+    var forwardedLaunchOptions = launchOptions
+    if let url = launchOptions?[.url] as? URL, SaizenCoreBridge.handleIncomingURL(url) {
+      forwardedLaunchOptions?.removeValue(forKey: .url)
     }
     registerDevLoader()
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    return super.application(application, didFinishLaunchingWithOptions: forwardedLaunchOptions)
   }
 
   func application(
