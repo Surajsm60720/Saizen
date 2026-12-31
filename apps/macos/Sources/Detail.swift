@@ -64,7 +64,7 @@ struct Detail: View {
         .onChange(of: count) { page = 0 }
         .task { themes = await ThemeNames.load(anime.idMal) }
         .sheet(isPresented: $editing) {
-            ListEditor(library: library, anime: anime, entry: library.trackers.entry(anime) ?? ListEntry())
+            ListEntrySheet(library: library, anime: anime, entry: library.trackers.entry(anime) ?? ListEntry())
         }
         .sheet(isPresented: $batch) { BatchSave(library: library, anime: anime, count: count ?? 1) }
         .sheet(isPresented: Binding(get: { sourceEpisode != nil }, set: { if !$0 { sourceEpisode = nil } })) {

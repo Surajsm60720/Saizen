@@ -51,7 +51,7 @@ final class PlaybackTests: XCTestCase {
 
     @MainActor
     func testDownloadQueueAndOfflinePlayback() async throws {
-        try XCTSkipUnless(Bundle.main.bundleIdentifier == "app.saizen.mac.tests")
+        XCTAssertNotEqual(Bundle.main.bundleIdentifier, "app.saizen.mac", "Never touch real downloads")
         let value = ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"] ?? ""
         try XCTSkipIf(value.isEmpty, "No loopback fixture configured")
         let port = try XCTUnwrap(UInt16(value))
@@ -95,6 +95,39 @@ final class PlaybackTests: XCTestCase {
         session.player.isMuted = true
         session.play(StreamCandidate(url: saved, moduleId: "Saved", kind: .mp4))
         try await waitUntil { session.player.currentTime().seconds > 0.5 }
+    }
+
+    /// Saves a real HLS stream and plays it from disk.
+    @MainActor
+    func testStreamedEpisodePlaysOffline() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SAIZEN_LIVE_CHECKS"] == "1")
+        XCTAssertNotEqual(Bundle.main.bundleIdentifier, "app.saizen.mac", "Never touch real downloads")
+        let source = try XCTUnwrap(URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8"))
+        let probe = await StreamProbe.check(StreamCandidate(url: source, moduleId: "sample", kind: .hls))
+        XCTAssertEqual(probe?.hls, true)
+        let queue = DownloadCoordinator.shared
+        let original = queue.currentSettings()
+        queue.updateSettings(["wifiOnly": false, "preferredQuality": "480p"])
+        defer { queue.updateSettings(["wifiOnly": original.wifiOnly, "preferredQuality": original.preferredQuality]) }
+        let id = try queue.enqueue(options: ["source": source.absoluteString, "seriesTitle": "Stream fixture",
+                                             "mediaId": 987655, "episode": 1, "kind": "hls"])
+        func record() -> SaizenDownloadRecord? { queue.records().first { $0.id == id } }
+        defer { if record()?.status == "completed" { queue.deleteLibrary(ids: [id]) } else { queue.cancel(id: id) } }
+        try await waitUntil(timeout: 400) { ["completed", "failed"].contains(record()?.status ?? "") }
+        let job = try XCTUnwrap(record())
+        XCTAssertEqual(job.status, "completed", job.error ?? "")
+        var file: URL?
+        try queue.playLibraryItem(id: id) { url, _, _ in file = url }
+        let saved = try XCTUnwrap(file)
+        XCTAssertTrue(saved.isFileURL)
+        XCTAssertEqual(AVURLAsset(url: saved).assetCache?.isPlayableOffline, true)
+        let session = Playback(anime: Anime.saved(job), episode: 1, history: History(defaults: nil))
+        defer { session.stop() }
+        session.player.isMuted = true
+        session.play(StreamCandidate(url: saved, moduleId: "Saved", kind: .hls))
+        try await waitUntil(timeout: 20) { session.player.currentTime().seconds > 0.5 }
+        XCTAssertFalse(session.player.currentItem?.accessLog()?.events.contains { $0.numberOfBytesTransferred > 0 } ?? false,
+                       "A saved episode must not use the network")
     }
 
     func testSidecarTiming() throws {

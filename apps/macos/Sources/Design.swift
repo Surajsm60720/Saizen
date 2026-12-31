@@ -320,3 +320,77 @@ struct SecondaryButtonStyle: ButtonStyle {
             .onHover { hovering = $0 }
     }
 }
+
+/// The capsule search field used on Search, Modules and Adult.
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+    var onSubmit: () -> Void = {}
+    @FocusState private var focused: Bool
+    @Environment(Appearance.self) private var appearance
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.text2).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain).font(.ui(15)).focused($focused)
+                .onSubmit(onSubmit)
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly).buttonStyle(PressFeedback()).foregroundStyle(Color.text2)
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 40)
+        .background(Color.cell, in: Capsule())
+        .overlay { Capsule().stroke(focused ? appearance.accent.opacity(0.6) : .clear, lineWidth: 1.5) }
+    }
+}
+
+/// A sheet with a bold title, scrolling grouped content and actions along the bottom edge.
+struct SheetScaffold<Content: View, Actions: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(20, .bold)).accessibilityAddTraits(.isHeader)
+                if let subtitle { Text(subtitle).font(.ui(13)).foregroundStyle(Color.text2).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) { content }
+                    .padding(.horizontal, 24).padding(.bottom, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            HStack(spacing: 10) { actions }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, 24).padding(.vertical, 16)
+            .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.5) }
+        }
+        .background(Color.cinema)
+        .foregroundStyle(.white)
+        .font(.ui(14))
+    }
+}
+
+/// A thin capsule progress bar in the accent colour.
+struct ProgressBar: View {
+    let value: Double
+    var tint: Color?
+    @Environment(Appearance.self) private var appearance
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.12))
+                Capsule().fill(tint ?? appearance.accent)
+                    .frame(width: proxy.size.width * max(0, min(1, value.isFinite ? value : 0)))
+            }
+        }
+        .frame(height: 5)
+    }
+}

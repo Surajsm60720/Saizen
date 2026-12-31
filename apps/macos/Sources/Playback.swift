@@ -39,6 +39,23 @@ final class Playback {
     private var intervals: [SkipInterval] = []
     private(set) var skip: SkipInterval?
     private var autoSkipped: Set<String> = []
+    /// Transport state for the custom controls.
+    private(set) var position: Double = 0
+    private(set) var duration: Double = 0
+    private(set) var loaded = false
+    private(set) var isPlaying = false
+    private(set) var waiting = false
+    private(set) var audioOptions: [AVMediaSelectionOption] = []
+    private(set) var audioSelection: AVMediaSelectionOption?
+    private(set) var embeddedCaptions: [AVMediaSelectionOption] = []
+    private(set) var embeddedSelection: AVMediaSelectionOption?
+    private var audioGroup: AVMediaSelectionGroup?
+    private var legibleGroup: AVMediaSelectionGroup?
+    private var media: Task<Void, Never>?
+    private var timeControl: NSKeyValueObservation?
+    /// Opening and ending ranges from AniSkip, for timeline markers.
+    var segments: [SkipInterval] { intervals }
+    var failedSources: [StreamCandidate] { failed }
     private var privateSession: Bool { !history.persistent }
 
     init(anime: Anime, episode: Int, history: History) {
@@ -95,6 +112,7 @@ final class Playback {
         error = nil
         ended = false
         current = stream
+        loaded = false
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
         let item = AVPlayerItem(asset: asset)
         if defaults.bool(forKey: "lowData") {
@@ -120,6 +138,13 @@ final class Playback {
                 self.tick(time.seconds)
             }
         }
+        timeControl = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
+            let status = player.timeControlStatus
+            Task { @MainActor in
+                self?.isPlaying = status != .paused
+                self?.waiting = status == .waitingToPlayAtSpecifiedRate
+            }
+        }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self, weak item] _ in
             MainActor.assumeIsolated {
                 guard let self, let item, self.player.currentItem === item else { return }
@@ -130,6 +155,19 @@ final class Playback {
     }
 
     private func ready(_ item: AVPlayerItem, stream: StreamCandidate) {
+        loaded = true
+        if item.duration.seconds.isFinite { duration = item.duration.seconds }
+        media = Task { [weak self] in
+            let audible = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+            let legible = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
+            self.audioGroup = audible
+            self.audioOptions = audible?.options ?? []
+            self.audioSelection = audible.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+            self.legibleGroup = legible
+            self.embeddedCaptions = legible?.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? []
+            self.embeddedSelection = legible.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+        }
         let target = pendingResume
         if target > 0, target < item.duration.seconds {
             player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] _ in
@@ -201,6 +239,7 @@ final class Playback {
                 if let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
                     guard !Task.isCancelled else { return }
                     item.select(nil, in: group)
+                    self.embeddedSelection = nil
                 }
                 self.cues = parsed
             } catch {
@@ -219,7 +258,56 @@ final class Playback {
         guard let duration = player.currentItem?.duration.seconds, duration.isFinite,
               player.currentTime().seconds.isFinite else { return }
         let target = max(0, min(duration, player.currentTime().seconds + offset))
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        seek(to: target)
+    }
+
+    func seek(to seconds: Double) {
+        guard let duration = player.currentItem?.duration.seconds, duration.isFinite else { return }
+        let target = max(0, min(duration, seconds))
+        position = target
+        if ended && target < duration - 1 { ended = false }
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func togglePlay() {
+        guard player.currentItem != nil else { return }
+        if player.timeControlStatus == .paused {
+            if ended { seek(to: 0); ended = false }
+            player.rate = speed
+        } else {
+            player.pause()
+            save()
+        }
+    }
+
+    /// Heights offered by the sources found for this episode, highest first.
+    var qualities: [Int] {
+        Array(Set(candidates.map { StreamResolver.parseQuality($0.quality ?? $0.title) }.filter { $0 > 0 })).sorted(by: >)
+    }
+
+    var currentHeight: Int? {
+        current.map { StreamResolver.parseQuality($0.quality ?? $0.title) }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    /// Switches to a source with this height, preferring the current source's module.
+    func play(height: Int) {
+        let matches = candidates.filter { StreamResolver.parseQuality($0.quality ?? $0.title) == height && !failed.contains($0) }
+        guard let next = matches.first(where: { $0.moduleId == current?.moduleId }) ?? matches.first, next != current else { return }
+        play(next)
+    }
+
+    func selectAudio(_ option: AVMediaSelectionOption) {
+        guard let group = audioGroup, let item = player.currentItem else { return }
+        item.select(option, in: group)
+        audioSelection = option
+    }
+
+    /// Chooses a caption track that is part of the video, turning off any separate subtitle file.
+    func selectEmbedded(_ option: AVMediaSelectionOption?) {
+        select(nil)
+        guard let group = legibleGroup, let item = player.currentItem else { return }
+        item.select(option, in: group)
+        embeddedSelection = option
     }
 
     func skipSegment() {
@@ -229,6 +317,8 @@ final class Playback {
     }
 
     private func tick(_ seconds: Double) {
+        if seconds.isFinite { position = seconds }
+        if let length = player.currentItem?.duration.seconds, length.isFinite, length > 0, length != duration { duration = length }
         guard playing, !ended, seconds.isFinite else { return }
         skip = intervals.first { $0.interval.startTime <= seconds && seconds < $0.interval.endTime }
         if let skip, defaults.bool(forKey: "autoSkip"), autoSkipped.insert(skip.skipType).inserted {
@@ -268,6 +358,10 @@ final class Playback {
         intervals = []
         skip = nil
         captions?.cancel()
+        media?.cancel()
+        media = nil
+        timeControl?.invalidate()
+        timeControl = nil
         status?.invalidate()
         status = nil
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -277,6 +371,17 @@ final class Playback {
         player.pause()
         player.replaceCurrentItem(with: nil)
         current = nil
+        loaded = false
+        isPlaying = false
+        waiting = false
+        position = 0
+        duration = 0
+        audioGroup = nil
+        legibleGroup = nil
+        audioOptions = []
+        audioSelection = nil
+        embeddedCaptions = []
+        embeddedSelection = nil
         select(nil)
         tracks = []
     }

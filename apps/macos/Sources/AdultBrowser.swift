@@ -31,68 +31,179 @@ struct AdultBrowser: View {
     private var source: InstalledModule? { modules.first { $0.id == selection } ?? modules.first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("Adult").font(.ui(28, .bold))
-                Spacer()
-                if let source {
-                    Picker("Source", selection: Binding(get: { source.id }, set: { selection = $0; title = nil })) {
-                        ForEach(modules, id: \.id) { Text($0.name).tag($0.id) }
-                    }.fixedSize()
-                }
-                Button("Modules") { library.navigate(.adultModules) }
-                Button("Refresh", systemImage: "arrow.clockwise") { reload += 1 }.labelStyle(.iconOnly)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            header
             if source == nil {
-                Text("Enable an adult module to browse.").foregroundStyle(.secondary)
-            } else if let title {
-                Button("Back to results", systemImage: "chevron.left") { titleBack() }
-                Text(title.name).font(.ui(22, .bold))
-                ScrollView {
-                    ForEach(episodes.indices, id: \.self) { index in
-                        HStack {
-                            Text("Episode \(index + 1)")
-                            Spacer()
-                            Button("Save") { resolve(title, number: index + 1, save: true) }
-                            Button("Play") { resolve(title, number: index + 1, save: false) }
-                        }.disabled(loadingEpisode).padding(8)
-                    }
+                EmptyState(symbol: "flame", title: "Choose a source", message: "Install and turn on an adult source to browse.") {
+                    Button("Adult modules") { library.navigate(.adultModules) }.buttonStyle(PrimaryButtonStyle())
                 }
+                .frame(maxHeight: .infinity)
+            } else if let title {
+                titlePage(title)
             } else {
-                TextField("Search", text: $query).textFieldStyle(.roundedBorder)
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(genres, id: \.self) { genre in
-                            Button(genre) { query = genre }
+                browse
+            }
+        }
+        .padding(.top, 96)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.cinema)
+        .task(id: [source?.id ?? "", query, title?.id ?? "", String(reload)]) { await load() }
+        .onDisappear { request?.cancel() }
+        .onExitCommand { if title != nil { titleBack() } }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(title == nil ? "Adult" : "").font(.ui(28, .bold)).accessibilityAddTraits(.isHeader)
+            if title != nil {
+                Button { titleBack() } label: {
+                    Label("Results", systemImage: "chevron.left").font(.ui(14, .semibold))
+                }
+                .buttonStyle(PressFeedback())
+                .help("Back to results (Esc)")
+            }
+            Spacer()
+            if loading || loadingEpisode { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
+            if let source, modules.count > 1 {
+                Menu {
+                    ForEach(modules, id: \.id) { module in
+                        Button { selection = module.id; titleBack() } label: {
+                            if module.id == source.id { Label(module.name, systemImage: "checkmark") } else { Text(module.name) }
                         }
                     }
-                }.scrollIndicators(.hidden)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(sections.indices, id: \.self) { i in
-                            Text(sections[i].0).font(.sectionTitle)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148))]) {
-                                ForEach(sections[i].1) { hit in
-                                    Button { title = hit } label: {
-                                        VStack {
-                                            Artwork(url: hit.image).aspectRatio(0.7, contentMode: .fit)
-                                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                            Text(hit.name).lineLimit(2, reservesSpace: true)
-                                        }
-                                    }.buttonStyle(PressFeedback())
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(source.name).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.ui(10, .bold))
+                    }
+                    .font(.ui(13, .medium)).padding(.horizontal, 13).frame(height: 30)
+                    .background(Color.cell, in: Capsule())
+                }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(PressFeedback()).fixedSize()
+                .accessibilityLabel("Source, \(source.name)")
+            } else if let source {
+                Text(source.name).font(.ui(13)).foregroundStyle(Color.text2)
+            }
+            Button("Adult modules", systemImage: "shippingbox") { library.navigate(.adultModules) }
+                .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle(size: 36)).help("Adult modules")
+            Button("Refresh", systemImage: "arrow.clockwise") { reload += 1 }
+                .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle(size: 36)).help("Refresh")
+                .disabled(source == nil)
+        }
+        .padding(.horizontal, Metrics.margin)
+    }
+
+    @ViewBuilder private var browse: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SearchField(prompt: "Title or keyword", text: $query).frame(maxWidth: 560)
+            if !genres.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(genres, id: \.self) { genre in
+                            Chip(title: genre, selected: query == genre) { query = query == genre ? "" : genre }
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .accessibilityLabel("Tags")
+            }
+        }
+        .padding(.horizontal, Metrics.margin)
+        if loading && sections.isEmpty {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
+        } else if !error.isEmpty && sections.allSatisfy({ $0.1.isEmpty }) {
+            EmptyState(symbol: query.isEmpty ? "exclamationmark.triangle" : "magnifyingglass", title: error,
+                       message: query.isEmpty ? "Check your connection or choose another source." : nil) {
+                if query.isEmpty { Button("Try again") { reload += 1 }.buttonStyle(SecondaryButtonStyle()) }
+            }
+            .frame(maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(sections.indices, id: \.self) { i in
+                        SectionHeader(title: sections[i].0, accessory: sections[i].1.isEmpty ? nil : String(sections[i].1.count))
+                            .padding(.top, i == 0 ? 4 : 18)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: 16, alignment: .top)], spacing: 22) {
+                            ForEach(sections[i].1) { hit in card(hit) }
+                        }
+                    }
+                }
+                .padding(.horizontal, Metrics.margin).padding(.bottom, 32)
+            }
+        }
+    }
+
+    private func card(_ hit: Title) -> some View {
+        Button { title = hit } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                Artwork(url: hit.image)
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous).stroke(.white.opacity(0.06))
+                    }
+                Text(hit.name).font(.ui(13, .medium)).lineLimit(2, reservesSpace: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFeedback())
+        .help(hit.name)
+        .accessibilityLabel(hit.name)
+    }
+
+    private func titlePage(_ title: Title) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .bottom, spacing: 20) {
+                    Artwork(url: title.image)
+                        .frame(width: 150, height: 225)
+                        .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(title.name).font(.heading(28)).lineLimit(3).textSelection(.enabled)
+                        Text([source?.name, episodes.isEmpty ? nil : (episodes.count == 1 ? "1 episode" : "\(episodes.count) episodes")]
+                            .compactMap { $0 }.joined(separator: " · "))
+                            .font(.ui(14)).foregroundStyle(Color.text2)
+                        Button { resolve(title, number: 1, save: false) } label: {
+                            Label("Play episode 1", systemImage: "play.fill")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(episodes.isEmpty || loadingEpisode)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .padding(.top, 8)
+                    }
+                }
+                if !error.isEmpty {
+                    Text(error).font(.ui(13)).foregroundStyle(Color.text2)
+                }
+                if loading && episodes.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 30)
+                } else if !episodes.isEmpty {
+                    SectionHeader(title: "Episodes", accessory: String(episodes.count))
+                    GroupedSection {
+                        ForEach(episodes.indices, id: \.self) { index in
+                            GroupedRow(title: "Episode \(index + 1)") {
+                                Button { resolve(title, number: index + 1, save: true) } label: {
+                                    Image(systemName: "arrow.down.circle")
                                 }
+                                .buttonStyle(RoundIconButtonStyle(size: 34))
+                                .accessibilityLabel("Save episode \(index + 1)").help("Save")
+                                Button { resolve(title, number: index + 1, save: false) } label: {
+                                    Image(systemName: "play.fill").font(.ui(13))
+                                }
+                                .buttonStyle(RoundIconButtonStyle(size: 34))
+                                .accessibilityLabel("Play episode \(index + 1)").help("Play")
                             }
                         }
                     }
+                    .disabled(loadingEpisode)
                 }
             }
-            if loading || loadingEpisode { ProgressView().controlSize(.small) }
-            if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
-            Spacer(minLength: 0)
+            .frame(maxWidth: Metrics.readable, alignment: .leading)
+            .padding(.horizontal, Metrics.margin).padding(.top, 8).padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 32).padding(.top, 96)
-        .task(id: [source?.id ?? "", query, title?.id ?? "", String(reload)]) { await load() }
-        .onDisappear { request?.cancel() }
     }
 
     private func titleBack() {
@@ -140,7 +251,7 @@ struct AdultBrowser: View {
                     guard let items = row["items"] as? [[String: Any]] else { return nil }
                     return (row["title"] as? String ?? "Browse", unique(items))
                 }
-                if sections.isEmpty { error = "Search for a title or select a genre." }
+                if sections.isEmpty { error = "Nothing to show from this source. Search for a title." }
             }
         } catch { if !Task.isCancelled { self.error = "Couldn’t load this source. Try again." } }
     }
@@ -168,7 +279,7 @@ struct AdultBrowser: View {
                                   nextAiringEpisode: nil, description: nil)
                 if save {
                     try library.downloads.enqueue(anime, episode: number, source: stream, incognito: library.incognito)
-                    error = "Added to Downloads."
+                    library.downloads.notice = "Episode \(number) added to Downloads"
                 } else {
                     library.playPrivate(anime, episode: number, sources: streams, selected: stream)
                 }

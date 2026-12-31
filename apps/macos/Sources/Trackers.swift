@@ -176,13 +176,19 @@ final class Trackers {
     }
 
     private func reload() async {
-        var failures: [String] = []
-        for provider in signedIn {
-            do {
-                if provider == .aniList { try await loadAniList() }
-                else { try await loadMAL() }
-                try await flush(provider)
-            } catch { failures.append(provider.rawValue) }
+        let providers = Provider.allCases.filter(signedIn.contains)
+        let failures = await withTaskGroup(of: String?.self) { group in
+            for provider in providers {
+                group.addTask { @MainActor in
+                    do {
+                        if provider == .aniList { try await self.loadAniList() }
+                        else { try await self.loadMAL() }
+                        try await self.flush(provider)
+                        return nil
+                    } catch { return provider.rawValue }
+                }
+            }
+            return await group.reduce(into: [String]()) { if let name = $1 { $0.append(name) } }.sorted()
         }
         message = failures.isEmpty ? "Lists updated." : "Couldn’t sync \(failures.joined(separator: " and ")). Try again."
     }
@@ -358,47 +364,5 @@ final class Trackers {
         }
         """
         _ = try await graph(query, variables: params)
-    }
-}
-
-struct ListEditor: View {
-    let library: Library
-    let anime: Anime
-    @State var entry: ListEntry
-    @State private var deleting = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(anime.name).font(.ui(20, .bold))
-            Picker("Status", selection: $entry.status) {
-                ForEach(ListStatus.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            Stepper("Episodes watched   \(entry.progress)", value: $entry.progress, in: 0...(anime.episodes ?? 9999))
-            Stepper("Score   \(entry.score) / 10", value: $entry.score, in: 0...10)
-            Stepper("Rewatches   \(entry.rewatches)", value: $entry.rewatches, in: 0...999)
-            HStack {
-                if library.trackers.contains(anime) { Button("Delete") { deleting = true } }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { submit(entry) }.keyboardShortcut(.defaultAction)
-            }
-            Text(library.trackers.message).foregroundStyle(.secondary)
-        }
-        .padding(24).frame(width: 440)
-        .disabled(library.trackers.busy)
-        .alert("Remove from your lists?", isPresented: $deleting) {
-            Button("Delete", role: .destructive) { submit(nil) }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-
-    private func submit(_ value: ListEntry?) {
-        Task {
-            if await library.trackers.edit(anime, entry: value) {
-                if value == nil || value?.status == .completed || value?.status == .dropped { library.history.remove(anime.id) }
-                dismiss()
-            }
-        }
     }
 }

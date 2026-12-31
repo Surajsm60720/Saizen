@@ -327,14 +327,20 @@ final class Modules {
     var error: String?
     var hasEnabled: Bool { installed.contains(where: \.enabled) }
 
+    @ObservationIgnored private var reloadAfter = false
+
     func load() async {
-        guard !loading else { return }
+        // A catalog added or removed during a load has to show up too.
+        guard !loading else { reloadAfter = true; return }
         loading = true
-        defer { loading = false }
-        let result = await ModuleLibraryClient.loadCatalogs()
-        guard !Task.isCancelled else { return }
-        unavailableCatalogs = result.unavailable
-        catalog = eligible(result.entries)
+        defer { loading = false; reloadAfter = false }
+        repeat {
+            reloadAfter = false
+            let result = await ModuleLibraryClient.loadCatalogs()
+            guard !Task.isCancelled else { return }
+            unavailableCatalogs = result.unavailable
+            catalog = eligible(result.entries)
+        } while reloadAfter
     }
 
     func eligible(_ entries: [ModuleCatalogEntry]) -> [ModuleCatalogEntry] {
@@ -395,13 +401,17 @@ final class Modules {
         testResult = height > 0 ? "Episode 1 opened at \(height)p." : "No verified source for episode 1."
     }
 
-    func addCatalog(_ url: URL) async {
+    /// The sources the catalog brought, or nil when it couldn't be read.
+    func addCatalog(_ url: URL) async -> [ModuleCatalogEntry]? {
         do {
             let result = try await ModuleLibraryClient.importCatalog(from: url)
             extra = result.urls
             await load()
-            if adult { await install(result.entries) }
-        } catch { self.error = "Couldn’t load this catalog. Check the HTTPS address." }
+            return eligible(result.entries)
+        } catch {
+            self.error = "Couldn’t load this catalog. Check the HTTPS address."
+            return nil
+        }
     }
 
     func removeCatalog(_ url: URL) async {
