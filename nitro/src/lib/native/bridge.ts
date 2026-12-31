@@ -228,6 +228,12 @@ export async function installSaizenBridge(): Promise<void> {
         if (requestId) sourceWaiters.delete(requestId)
       }
     },
+    async prepareStreams(options) {
+      await invoke(core, 'SaizenModules', 'prepareStreams', options as unknown as Json)
+    },
+    async stopPreparing() {
+      await invoke(core, 'SaizenModules', 'stopPreparing')
+    },
     async stopResolving() {
       await invoke(core, 'SaizenModules', 'stopResolving')
     },

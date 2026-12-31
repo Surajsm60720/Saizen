@@ -35,11 +35,14 @@ import {
   continueEpisodeFor,
   enrichEpisodeItems,
   isAdultMedia,
+  streamQuery,
   type EpisodeItem
 } from './episodes'
 import { castOf, crewOf, voiceActorsOf } from './people'
 import { getPlaybackController } from './playbackController'
 import { useIncognitoMode } from './hooks'
+import getNative from '@/lib/native'
+import { getWatchSettings } from '@/lib/watch/settings'
 
 export function useTitle(id: number) {
   const incognito = useIncognitoMode()
@@ -400,6 +403,20 @@ export function useTitle(id: number) {
       unavailableEps
     })
   }, [media, episodes, downloadedByEp, autoSave, unavailableEps])
+
+  // Skipped in Incognito and low data mode, because nobody has asked for a video yet.
+  const canPrepare = Boolean(media) && !isAdultMedia(media!) && !incognito && media!.status !== 'NOT_YET_RELEASED'
+  const prepareQuery = media && canPrepare ? JSON.stringify(streamQuery(media)) : ''
+  useEffect(() => {
+    if (!prepareQuery || getWatchSettings().lowData) return
+    const timer = setTimeout(() => {
+      void getNative().prepareStreams?.(JSON.parse(prepareQuery)).catch(() => {})
+    }, 600)
+    return () => {
+      clearTimeout(timer)
+      void getNative().stopPreparing?.().catch(() => {})
+    }
+  }, [prepareQuery])
 
   const related = useMemo(() => {
     if (franchise && franchise.nodes.length > 1) {

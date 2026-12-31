@@ -1,0 +1,19 @@
+# Needs at least one installed source that has Frieren.
+launch
+wait 2
+tap Search
+waitfor "Title or keyword" 10
+type into:"Title or keyword" Frieren
+submit
+waitfor Results 20
+wait 1
+tap contains:Frieren
+waitfor Episodes 20
+wait 1
+tap "Choose source"
+waitfor "Choose a source" 45
+screenshot sources
+tap contains:"Play from"
+wait 12
+screenshot player
+dump player

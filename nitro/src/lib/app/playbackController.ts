@@ -30,6 +30,7 @@ import {
   enrichEpisodeItems,
   isAdultMedia,
   streamMetadata,
+  streamQuery,
   type EpisodeItem
 } from './episodes'
 
@@ -233,8 +234,6 @@ class PlaybackController {
     })
 
     const media = context.media
-    const query = media.title.romaji || media.title.english || displayTitle(media)
-
     try {
       await whenBridgeReady()
       if (request !== this.requestId) return
@@ -290,13 +289,9 @@ class PlaybackController {
         return
       }
       const candidates = await native.resolveStreams({
-        ...streamMetadata(media),
-        title: displayTitle(media),
-        anilistId: media.id,
+        ...streamQuery(media),
         episode: ep.number,
-        idMal: media.idMal ?? null,
-        query,
-        allowNsfw: false
+        idMal: media.idMal ?? null
       }, (ready) => {
         if (request !== this.requestId || !ready.length) return
         this.patch({ candidates: ready, status: 'Checking other sources…' })

@@ -63,6 +63,16 @@ struct Detail: View {
         .task { if anime.id > 0 { episodeInfo = await EpisodeInfo.load(anime.id) } }
         .onChange(of: count) { page = 0 }
         .task { themes = await ThemeNames.load(anime.idMal) }
+        // Not in Incognito or low data mode, because nobody has asked for a video yet.
+        .task {
+            guard anime.id > 0, !library.incognito, anime.isAdult != true, !UserDefaults.standard.bool(forKey: "lowData"),
+                  (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            await withTaskCancellationHandler {
+                await StreamResolver.shared.prepare(
+                    title: anime.name, anilistId: anime.id, query: anime.title.romaji,
+                    aliases: anime.aliases, expectedEpisodes: anime.episodes, format: anime.format)
+            } onCancel: { StreamResolver.shared.stopPreparing() }
+        }
         .sheet(isPresented: $editing) {
             ListEntrySheet(library: library, anime: anime, entry: library.trackers.entry(anime) ?? ListEntry())
         }

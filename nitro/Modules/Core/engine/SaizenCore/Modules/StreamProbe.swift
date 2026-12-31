@@ -19,19 +19,6 @@ enum StreamProbe {
     var firstSegment: URL?
   }
 
-  private static let session: URLSession = {
-    let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForRequest = 10
-    config.timeoutIntervalForResource = 20
-    config.httpMaximumConnectionsPerHost = 6
-    config.httpCookieStorage = nil
-    config.urlCache = nil
-    #if SAIZEN_BENCHMARK
-    ModuleFetchSession.throttle(config)
-    #endif
-    return URLSession(configuration: config)
-  }()
-
   static func check(_ stream: StreamCandidate) async -> Result? {
     guard stream.url.scheme?.lowercased() == "https" else { return nil }
     guard let head = try? await read(stream.url, headers: stream.headers, partial: stream.kind == .mp4) else { return nil }
@@ -53,10 +40,22 @@ enum StreamProbe {
       guard let media else { return nil }
       list = media
     }
-    guard let segment = list.firstSegment,
-          let bytes = try? await read(segment, headers: stream.headers, partial: true),
-          !bytes.data.isEmpty, !isPage(bytes.data) else { return nil }
+    guard let segment = list.firstSegment, await !isDead(segment, headers: stream.headers) else { return nil }
     return Result(height: height > 0 ? height : label, hls: true)
+  }
+
+  /// Whether the first piece of video is known to be missing. The playlists already answered, so a
+  /// slow network gets the benefit of the doubt, and the player moves on if the video never starts.
+  private static func isDead(_ segment: URL, headers: [String: String]) async -> Bool {
+    await withTaskGroup(of: Bool.self) { group in
+      group.addTask {
+        guard let bytes = try? await read(segment, headers: headers, partial: true) else { return true }
+        return bytes.data.isEmpty || isPage(bytes.data)
+      }
+      group.addTask { try? await Task.sleep(for: .milliseconds(1200)); return false }
+      defer { group.cancelAll() }
+      return await group.next() ?? false
+    }
   }
 
   // MARK: - Reading
@@ -73,10 +72,10 @@ enum StreamProbe {
   /// Reads a whole playlist, or only the first bytes of anything else.
   private static func read(_ url: URL, headers: [String: String], partial: Bool = false) async throws -> Answer {
     guard url.scheme?.lowercased() == "https" else { throw URLError(.appTransportSecurityRequiresSecureConnection) }
-    var request = URLRequest(url: url)
+    var request = URLRequest(url: url, timeoutInterval: 10)
     headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     if partial { request.setValue("bytes=0-1023", forHTTPHeaderField: "Range") }
-    let (bytes, response) = try await session.bytes(for: request)
+    let (bytes, response) = try await ModuleFetchSession.connections.bytes(for: request)
     defer { bytes.task.cancel() }
     guard let http = response as? HTTPURLResponse, http.statusCode == 200 || http.statusCode == 206,
           http.url?.scheme?.lowercased() == "https" else { throw URLError(.badServerResponse) }

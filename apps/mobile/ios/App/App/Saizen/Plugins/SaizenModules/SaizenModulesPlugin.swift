@@ -20,6 +20,8 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "removeModule", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveStreams", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "stopResolving", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "prepareStreams", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "stopPreparing", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveStreamsBatch", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveAndPlay", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "recordModuleSuccess", returnType: CAPPluginReturnPromise),
@@ -422,6 +424,29 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
   @MainActor static func stopScan() {
     scan?.cancel()
     scan = nil
+    StreamResolver.shared.stopPreparing()
+  }
+
+  /// Looks the title up on a few sources before an episode is chosen. Returns at once.
+  @objc func prepareStreams(_ call: CAPPluginCall) {
+    guard let title = call.getString("title"), !title.isEmpty, let id = call.getInt("anilistId"), id > 0 else {
+      reject(call, "Missing title or anilistId")
+      return
+    }
+    // Only the title on screen is worth the connection.
+    StreamResolver.shared.stopPreparing()
+    Task {
+      await StreamResolver.shared.prepare(
+        title: title, anilistId: id, query: call.getString("query"),
+        aliases: call.getArray("aliases", String.self) ?? [],
+        expectedEpisodes: call.getInt("expectedEpisodes"), format: call.getString("format"))
+    }
+    resolve(call, ["ok": true])
+  }
+
+  @objc func stopPreparing(_ call: CAPPluginCall) {
+    StreamResolver.shared.stopPreparing()
+    resolve(call, ["ok": true])
   }
 
   @objc func stopResolving(_ call: CAPPluginCall) {
@@ -485,7 +510,7 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     guard !fast else { return }
     Task { @MainActor in
-      Self.stopScan()
+      Self.scan?.cancel()
       Self.scan = work
     }
   }

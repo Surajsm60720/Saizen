@@ -19,9 +19,10 @@ waitfor Episodes 15
 wait 1
 screenshot detail
 tap "Choose source"
-waitfor "No sources available" 12
+# With no source installed or none that has the episode. playback.drive covers the other case.
+waitfor "No sources found" 45
 screenshot sources
-tap "Manage modules"
+tap "Manage sources"
 waitfor "Search sources" 10
 wait 1
 screenshot modules

@@ -23,7 +23,23 @@ public enum ModuleFetchError: Error, LocalizedError {
 /// races and crashes (`EXC_BAD_ACCESS` / `__CF_IS_OBJC`) under parallel rails
 /// (e.g. haho cover backfills).
 public final class ModuleFetchSession: @unchecked Sendable {
-  private let session: URLSession
+  /// One session for every module and stream check. A new session has to connect again, which takes
+  /// seconds on a slow network. Cookies stay apart, because each module keeps its own jar.
+  static let connections: URLSession = {
+    let config = URLSessionConfiguration.ephemeral
+    // Exclusive ownership of cookies — URLSession must not touch a shared jar.
+    config.httpCookieStorage = nil
+    config.httpCookieAcceptPolicy = .never
+    config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    #if SAIZEN_BENCHMARK
+    throttle(config)
+    #endif
+    return URLSession(configuration: config)
+  }()
+
+  private var running: [ObjectIdentifier: URLSessionTask] = [:]
   private var allowedHosts: Set<String>
   private let deniedHosts: Set<String>
   private let lock = NSLock()
@@ -31,29 +47,10 @@ public final class ModuleFetchSession: @unchecked Sendable {
   /// name|domain|path → cookie
   private var jar: [String: HTTPCookie] = [:]
   private var didInvalidate = false
-  private let sessionDelegate: SessionDelegate
 
   public init(allowedHosts: Set<String>, deniedHosts: Set<String> = []) {
     self.allowedHosts = Set(allowedHosts.map { $0.lowercased() })
     self.deniedHosts = Set(deniedHosts.map { $0.lowercased() })
-
-    let config = URLSessionConfiguration.ephemeral
-    // Exclusive ownership of cookies — URLSession must not touch a shared jar.
-    config.httpCookieStorage = nil
-    config.httpCookieAcceptPolicy = .never
-    config.httpShouldSetCookies = false
-    config.urlCache = nil
-    #if SAIZEN_BENCHMARK
-    Self.throttle(config)
-    #endif
-
-    let delegate = SessionDelegate()
-    self.sessionDelegate = delegate
-    let delegateQueue = OperationQueue()
-    delegateQueue.name = "app.saizen.modules.fetch"
-    delegateQueue.maxConcurrentOperationCount = 1
-    self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: delegateQueue)
-    delegate.owner = self
   }
 
   #if SAIZEN_BENCHMARK
@@ -75,11 +72,21 @@ public final class ModuleFetchSession: @unchecked Sendable {
   public func invalidate() {
     lock.lock()
     didInvalidate = true
+    let tasks = Array(running.values)
+    running.removeAll()
     lock.unlock()
     cookieLock.lock()
     jar.removeAll()
     cookieLock.unlock()
-    session.invalidateAndCancel()
+    tasks.forEach { $0.cancel() }
+  }
+
+  fileprivate func began(_ task: URLSessionTask) {
+    let ended = lock.withLock {
+      if !didInvalidate { running[ObjectIdentifier(task)] = task }
+      return didInvalidate
+    }
+    if ended { task.cancel() }
   }
 
   /// Thread-safe cookie read for Laravel XSRF / Set-Cookie synthesis.
@@ -101,7 +108,9 @@ public final class ModuleFetchSession: @unchecked Sendable {
     try validateURL(url)
     var req = request
     attachCookies(to: &req)
-    let (data, resp) = try await session.data(for: req)
+    let tracker = RequestDelegate(owner: self)
+    defer { if let task = tracker.task { lock.withLock { running[ObjectIdentifier(task)] = nil } } }
+    let (data, resp) = try await Self.connections.data(for: req, delegate: tracker)
     guard let http = resp as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
     if let final = http.url, let h = final.host?.lowercased() { allowHost(h) }
     ingestCookies(from: http, for: http.url ?? url)
@@ -186,8 +195,16 @@ public final class ModuleFetchSession: @unchecked Sendable {
   }
 }
 
-private final class SessionDelegate: NSObject, URLSessionTaskDelegate {
-  weak var owner: ModuleFetchSession?
+private final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private weak var owner: ModuleFetchSession?
+  private(set) var task: URLSessionTask?
+
+  init(owner: ModuleFetchSession) { self.owner = owner }
+
+  func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+    self.task = task
+    owner?.began(task)
+  }
 
   func urlSession(
     _ session: URLSession,

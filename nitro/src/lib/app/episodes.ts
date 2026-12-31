@@ -1,4 +1,4 @@
-import type { AnimeMedia } from '@/lib/anilist'
+import { displayTitle, type AnimeMedia } from '@/lib/anilist'
 import type { AniZipEpisode } from '@/lib/anizip/episodes'
 import type { JikanEpisodeDetail } from '@/lib/jikan/episodes'
 import { isEpisodeWatched } from '@/lib/watch/progress'
@@ -252,6 +252,17 @@ export function isAdultMedia(media: Pick<AnimeMedia, 'isAdult' | 'genres'>): boo
   if (media.isAdult) return true
   const genres = Array.isArray(media.genres) ? media.genres : []
   return genres.some((g) => /hentai/i.test(g || ''))
+}
+
+/** Names a title the same way for every lookup, so an early one can be reused. */
+export function streamQuery(media: AnimeMedia) {
+  return {
+    ...streamMetadata(media),
+    title: displayTitle(media),
+    anilistId: media.id,
+    query: media.title.romaji || media.title.english || displayTitle(media),
+    allowNsfw: false
+  }
 }
 
 export function streamMetadata(media: AnimeMedia) {

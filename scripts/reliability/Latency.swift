@@ -39,6 +39,14 @@ struct Title: Decodable {
     let rounds = max(1, Int(args[2]) ?? 1)
     for round in 1...rounds {
       for title in titles {
+        let names = [title.title.english].compactMap { $0 } + title.synonyms.prefix(2) + [title.title.native].compactMap { $0 }
+        // Seconds someone reads the title page first. Unset, the scan starts cold.
+        if let head = ProcessInfo.processInfo.environment["SAIZEN_HEAD_START"].flatMap(Double.init) {
+          Task { await StreamResolver.shared.prepare(
+            title: title.title.english ?? title.title.romaji, anilistId: title.id, query: title.title.romaji,
+            aliases: names, expectedEpisodes: title.episodes, format: title.format) }
+          try await Task.sleep(for: .seconds(head))
+        }
         let start = ProcessInfo.processInfo.systemUptime
         var ready: [String: Double] = [:]
         var first: StreamCandidate?
@@ -49,7 +57,7 @@ struct Title: Decodable {
         let results = try await StreamResolver.shared.resolve(
           title: title.title.english ?? title.title.romaji, anilistId: title.id, episode: 1,
           query: title.title.romaji,
-          aliases: [title.title.english].compactMap { $0 } + title.synonyms.prefix(2) + [title.title.native].compactMap { $0 },
+          aliases: names,
           expectedEpisodes: title.episodes, format: title.format, onReady: record)
         record(results)
         let all = seconds(start)

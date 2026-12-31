@@ -168,9 +168,12 @@ export interface SaizenNative {
   setModuleEnabled?(id: string, enabled: boolean): Promise<void>
   reorderModules?(ids: string[]): Promise<InstalledModule[]>
   removeModule?(id: string): Promise<InstalledModule[]>
-  /** Ranked CDN stream candidates from enabled modules. */
+  /** Looks a title up on a few sources before an episode is chosen, so the scan that follows is shorter. */
+  prepareStreams?(options: Omit<ResolveStreamsOptions, 'episode'>): Promise<void>
+  stopPreparing?(): Promise<void>
   /** Ends the running source search. Its promise resolves with what it found so far. */
   stopResolving?(): Promise<void>
+  /** Ranked CDN stream candidates from enabled modules. */
   resolveStreams?(options: ResolveStreamsOptions, onReady?: (streams: StreamCandidate[]) => void): Promise<StreamCandidate[]>
   /** Batch resolve for offline queue — one show lookup, many episodes. */
   resolveStreamsBatch?(

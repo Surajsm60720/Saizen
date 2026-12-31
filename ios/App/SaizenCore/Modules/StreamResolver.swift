@@ -91,6 +91,36 @@ private final class ShowResolveCache: @unchecked Sendable {
   }
 }
 
+/// Lookups that started before an episode was chosen. A scan joins them instead of repeating them.
+private final class Preparing: @unchecked Sendable {
+  static let shared = Preparing()
+  private let lock = NSLock()
+  private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+
+  func start(_ module: String, _ show: String, _ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+    let key = module + "|" + show, id = UUID()
+    return lock.withLock {
+      if let running = tasks[key] { return running.task }
+      let task = Task(priority: .utility) {
+        await work()
+        self.lock.withLock { if self.tasks[key]?.id == id { self.tasks[key] = nil } }
+      }
+      tasks[key] = (id, task)
+      return task
+    }
+  }
+
+  func wait(_ module: String, _ show: String) async {
+    guard let task = lock.withLock({ tasks[module + "|" + show]?.task }) else { return }
+    await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+  }
+
+  func stop() {
+    let running = lock.withLock { defer { tasks = [:] }; return tasks.values.map(\.task) }
+    running.forEach { $0.cancel() }
+  }
+}
+
 /// Fan-out enabled modules → rank `StreamCandidate`s → play with AVPlayer fallback.
 public final class StreamResolver: @unchecked Sendable {
   public static let shared = StreamResolver()
@@ -166,6 +196,28 @@ public final class StreamResolver: @unchecked Sendable {
     }
   }
 
+  /// Finds the show and its episodes on the most reliable sources while someone is still reading the
+  /// title page. Choosing an episode then only has to ask for the video.
+  public func prepare(
+    title: String, anilistId: Int, query: String?, aliases: [String] = [],
+    expectedEpisodes: Int? = nil, format: String? = nil
+  ) async {
+    let lookup = ShowLookup(title, query: query, aliases: aliases, expected: expectedEpisodes, format: format, id: anilistId)
+    let modules = Self.orderModulesForDownload(Self.enabledModules(allowNsfw: false),
+                                               lastGood: ModuleStore.shared.lastGoodModule(anilistId: anilistId))
+    let tasks = modules.prefix(4).map { module in
+      Preparing.shared.start(module.id, lookup.cacheKey) {
+        _ = await Self.withLimit(seconds: Self.moduleLimit) {
+          _ = await Self.resolveOnModule(module, lookup: lookup, episodes: [], recordHealth: false)
+        }
+      }
+    }
+    for task in tasks { await task.value }
+  }
+
+  /// Ends lookups for a title that was left, or that would compete with a playing video.
+  public func stopPreparing() { Preparing.shared.stop() }
+
   private static func enabledModules(allowNsfw: Bool) -> [InstalledModule] {
     ModuleStore.shared.list().filter { module in
       guard module.enabled else { return false }
@@ -205,6 +257,7 @@ public final class StreamResolver: @unchecked Sendable {
         let index = waiting.removeFirst()
         group.addTask {
           let finished = await Self.withLimit(seconds: Self.moduleLimit) {
+            await Preparing.shared.wait(modules[index].id, lookup.cacheKey)
             _ = await Self.resolveOnModule(modules[index], lookup: lookup, episodes: [episode], recordHealth: recordHealth) {
               await found.add($0, at: index)
             }
