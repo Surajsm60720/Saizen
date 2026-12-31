@@ -1,4 +1,4 @@
-import { getAnilistToken } from '@/lib/auth/tokens'
+import { getAnilistToken, signOutCount } from '@/lib/auth/tokens'
 import type { AnimeMedia, AnimeRelationEdge } from './client'
 import { displayTitle } from './client'
 
@@ -239,6 +239,7 @@ export async function fetchViewerAnimeList(
     if (cached) return cached
   }
 
+  const session = signOutCount('anilist')
   try {
     let userId = readCachedViewerId()
     if (userId == null) {
@@ -304,7 +305,7 @@ export async function fetchViewerAnimeList(
         )
       }
     }
-    writeListCache(out)
+    if (signOutCount('anilist') === session) writeListCache(out)
     return out
   } catch (e) {
     // Cached viewer id may be wrong after account switch — clear and retry once via Viewer.

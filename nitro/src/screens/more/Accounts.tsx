@@ -63,8 +63,9 @@ export function Accounts() {
   const refresh = () => run('refresh', async () => {
     const failed = await refreshLists()
     if (failed.length === 0) toast('Lists updated')
-    else await alert('Couldn’t update every list',
-      failed.map(provider => PROVIDER_NAMES[provider]).join(' and ') + ' didn’t respond. Try again, or sign out and back in.')
+    else await alert('Couldn’t update every list', failed.map(({ provider, signedOut }) => signedOut ?
+      `Your ${PROVIDER_NAMES[provider]} session expired. Sign in again.` :
+      `${PROVIDER_NAMES[provider]} didn’t respond. Try again later.`).join('\n'))
   })
 
   const sync = (choose: boolean) => run('sync', async () => {

@@ -1,4 +1,4 @@
-import { clearMalToken, forgetCachedToken, getMalToken, setMalToken } from './tokens'
+import { clearMalToken, forgetCachedToken, getMalToken, setMalToken, signOutCount } from './tokens'
 import { getOAuthCredentials } from './credentials'
 import type { AniListStatus } from './anilist-sync'
 import { saizenFetch } from '@/lib/extensions/fetch'
@@ -16,6 +16,7 @@ export function refreshMalAccessToken(): Promise<string | null> {
 }
 
 async function requestMalRefresh(): Promise<string | null> {
+  const session = signOutCount('mal')
   const existing = await getMalToken()
   if (!existing?.refreshToken) return null
 
@@ -32,6 +33,11 @@ async function requestMalRefresh(): Promise<string | null> {
         clientId: malClientId,
         refreshToken: existing.refreshToken
       })
+      if (signOutCount('mal') !== session) {
+        // Signed out while this was running. Native has already saved the new token.
+        await clearMalToken()
+        return null
+      }
       // Native wrote Keychain; reload without tokens crossing the bridge resolve.
       forgetCachedToken('mal')
       const updated = await getMalToken()
@@ -75,6 +81,7 @@ async function requestMalRefresh(): Promise<string | null> {
     refresh_token?: string
     expires_in?: number
   }
+  if (signOutCount('mal') !== session) return null
   await setMalToken({
     accessToken: json.access_token,
     refreshToken: json.refresh_token ?? existing.refreshToken,
@@ -140,7 +147,7 @@ export async function saveMalProgress(opts: {
   if (!opts.idMal) return
 
   let access = await malAccessToken()
-  if (!access) return
+  if (!access) throw new Error('MAL unauthorized')
 
   const completed =
     opts.totalEpisodes != null &&

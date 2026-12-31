@@ -29,8 +29,9 @@ export function canSignIn(provider: Provider): boolean {
 /** Words for a failed sign-in. Null means the person closed the browser themselves. */
 export function signInError(provider: Provider, error: unknown): string | null {
   const text = error instanceof Error ? error.message : String(error)
-  if (/cancell?ed/i.test(text)) return null
-  if (/client id|invalid_client|unavailable|requires the ios app/i.test(text)) {
+  if (/cancell?ed|access_denied/i.test(text)) return null
+  if (/\(5\d\d\)/.test(text)) return `${PROVIDER_NAMES[provider]} isn’t responding. Try again later.`
+  if (/client id|invalid_client|(?:auth|exchange) unavailable|requires the ios app/i.test(text)) {
     return `${PROVIDER_NAMES[provider]} sign-in isn’t available in this version.`
   }
   if (/network|internet|offline|timed out|connection|could not connect/i.test(text)) {
@@ -43,8 +44,10 @@ export function signInError(provider: Provider, error: unknown): string | null {
 export const signIn = (provider: Provider) => (provider === 'anilist' ? connectAnilist() : connectMal())
 export const signOut = (provider: Provider) => (provider === 'anilist' ? disconnectAnilist() : disconnectMal())
 
-/** Reads each connected list again. Names the lists that failed and leaves the others updated. */
-export async function refreshLists(): Promise<Provider[]> {
+export type RefreshFailure = { provider: Provider; signedOut: boolean }
+
+/** Reads each connected list again. Reports the lists that failed and leaves the others updated. */
+export async function refreshLists(): Promise<RefreshFailure[]> {
   const accounts = await readAccounts()
   const failed: Provider[] = []
   const attempt = async (provider: Provider, load: () => Promise<unknown>) => {
@@ -63,5 +66,6 @@ export async function refreshLists(): Promise<Provider[]> {
   await attempt('mal', () => fetchMalAnimeList({ force: true }))
   await refreshHomePersonalization({ force: false }).catch(() => {})
   await flushPendingListSync()
-  return failed
+  const after = await readAccounts()
+  return failed.map((provider) => ({ provider, signedOut: after[provider] !== 'signedIn' }))
 }

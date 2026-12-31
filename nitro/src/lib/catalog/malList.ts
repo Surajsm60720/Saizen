@@ -1,3 +1,4 @@
+import { signOutCount } from '@/lib/auth/tokens'
 import { malAccessToken, refreshMalAccessToken } from '@/lib/auth/mal-sync'
 import { saizenFetch } from '@/lib/extensions/fetch'
 import type { MediaListEntry } from '@/lib/anilist/viewer'
@@ -110,8 +111,10 @@ export async function fetchMalAnimeList(opts?: {
     if (cached) return cached
   }
 
+  const session = signOutCount('mal')
   let access = await malAccessToken()
   if (!access) {
+    if (opts?.force) throw new Error('MAL unauthorized')
     return readCache(true) ?? []
   }
 
@@ -213,7 +216,7 @@ export async function fetchMalAnimeList(opts?: {
     }
   }
 
-  writeCache(entries)
+  if (signOutCount('mal') === session) writeCache(entries)
   return entries
 }
 

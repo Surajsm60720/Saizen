@@ -25,9 +25,12 @@ tap "Choose folder"
 waitfor Browse 20
 wait 1
 tap Browse
+wait 1
+# A second tap returns to the list of locations
+tap Browse
 wait 2
 screenshot folder-picker
-tap contains:"On My iPhone"
+tap "On My iPhone"
 wait 2
 screenshot folder-chosen
 tap Open

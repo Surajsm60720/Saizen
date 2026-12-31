@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readAccounts, refreshLists, signInError } from '@/lib/app/accounts'
 import { connectMal, disconnectMal } from '@/lib/auth'
-import { malAccessToken, refreshMalAccessToken } from '@/lib/auth/mal-sync'
-import { getMalToken, resetTokenMemoryForTests } from '@/lib/auth/tokens'
+import { malAccessToken, refreshMalAccessToken, saveMalProgress } from '@/lib/auth/mal-sync'
+import { getMalToken, isAnilistConnected, resetTokenMemoryForTests } from '@/lib/auth/tokens'
 import { fetchViewerAnimeList } from '@/lib/catalog/routed'
 import { peekMalListCache } from '@/lib/catalog/malList'
 import { createFakeCore, installTestApp } from '../helpers'
@@ -61,6 +61,49 @@ describe('MAL session', () => {
   })
 })
 
+describe('ended sessions', () => {
+  test('signing out during a refresh stays signed out', async () => {
+    store('mal', { accessToken: 'old', refreshToken: 'r1', expiresAt: Date.now() - 1 })
+    let finish = () => {}
+    const core = createFakeCore({
+      'SaizenAuth.getSecureItem': ({ key }) => ({ value: keychain.get(String(key)) ?? null }),
+      'SaizenAuth.deleteSecureItem': ({ key }) => { keychain.delete(String(key)) },
+      'SaizenAuth.refreshMalToken': async () => {
+        await new Promise<void>((resolve) => { finish = resolve })
+        store('mal', { accessToken: 'new', refreshToken: 'r2', expiresAt: null })
+      },
+    })
+    await installTestApp(core)
+    localStorage.setItem('saizen:oauth-credentials', JSON.stringify({ malClientId: 'test-client' }))
+    const refresh = refreshMalAccessToken()
+    while (!core.calls.some((call) => call.method === 'refreshMalToken')) await new Promise((r) => setTimeout(r, 1))
+    await disconnectMal()
+    finish()
+    expect(await refresh).toBeNull()
+    expect(keychain.has('mal')).toBe(false)
+    expect((await readAccounts()).mal).toBe('signedOut')
+  })
+  test('an ended MAL session is reported and keeps the episode waiting', async () => {
+    store('mal', { accessToken: 'old', refreshToken: 'revoked', expiresAt: Date.now() - 1 })
+    keychain.set('mal', keychain.get('mal')!)
+    const core = createFakeCore({
+      'SaizenAuth.getSecureItem': ({ key }) => ({ value: keychain.get(String(key)) ?? null }),
+      'SaizenAuth.deleteSecureItem': ({ key }) => { keychain.delete(String(key)) },
+      'SaizenAuth.refreshMalToken': () => { throw new Error('MAL token exchange failed (400) invalid_grant') },
+    })
+    await installTestApp(core)
+    localStorage.setItem('saizen:oauth-credentials', JSON.stringify({ malClientId: 'test-client' }))
+    await expect(saveMalProgress({ idMal: 1, episode: 2 })).rejects.toThrow('unauthorized')
+    resetTokenMemoryForTests()
+    store('mal', { accessToken: 'old', refreshToken: 'revoked', expiresAt: Date.now() - 1 })
+    expect(await refreshLists()).toEqual([{ provider: 'mal', signedOut: true }])
+  })
+  test('an expired AniList session does not count as connected', async () => {
+    store('anilist', { accessToken: 'a', expiresAt: Date.now() - 1 })
+    expect(await isAnilistConnected()).toBe(false)
+  })
+})
+
 describe('lists', () => {
   test('a MAL-only account loads its own list', async () => {
     store('mal', { accessToken: 'token', refreshToken: 'r1', expiresAt: null })
@@ -72,7 +115,7 @@ describe('lists', () => {
     store('mal', { accessToken: 'token', refreshToken: 'r1', expiresAt: null })
     expect(await refreshLists()).toEqual([])
     listStatus = 500
-    expect(await refreshLists()).toEqual(['mal'])
+    expect(await refreshLists()).toEqual([{ provider: 'mal', signedOut: false }])
     expect(peekMalListCache()).toHaveLength(1)
     await disconnectMal()
     expect(peekMalListCache()).toBeNull()
@@ -95,6 +138,7 @@ describe('sign-in', () => {
   })
   test('messages never show setup details, and cancelling is silent', () => {
     expect(signInError('mal', new Error('Sign-in was cancelled'))).toBeNull()
+    expect(signInError('mal', new Error('MAL token exchange failed (503) Service Unavailable'))).toContain('isn’t responding')
     for (const raw of ['MAL invalid_client — at myanimelist.net/apiconfig the app needs a secret', 'MAL Client ID missing. Set NITRO_PUBLIC_MAL_CLIENT_ID',
       'AniList OAuth state mismatch', 'MAL token exchange failed (400) {"error":"unsupported_grant_type"}']) {
       expect(signInError('mal', new Error(raw))).not.toMatch(/secret|client|oauth|grant|token|NITRO/i)
