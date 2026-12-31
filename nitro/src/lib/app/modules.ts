@@ -17,12 +17,18 @@ export function asCatalogList(value: unknown): ModuleCatalogEntry[] {
   return Array.isArray(value) ? (value as ModuleCatalogEntry[]) : []
 }
 
+/** Saizen plays direct video only. */
+export function isTorrentEntry(e: ModuleCatalogEntry): boolean {
+  return /torrent|magnet/i.test([e.id, e.sourceName, e.streamType].filter(Boolean).join(' '))
+}
+
 export function visibleCatalog(catalog: ModuleCatalogEntry[], scope: ModulesScope): ModuleCatalogEntry[] {
   const showNsfw = scope === 'nsfw'
   return catalog.filter((e) => {
     if ((e.status ?? '').toLowerCase() !== 'active') return false
     if ((e.type ?? '').toLowerCase() !== 'anime') return false
     if (!e.scriptUrl.toLowerCase().startsWith('https://')) return false
+    if (isTorrentEntry(e)) return false
     if (showNsfw ? !isNsfwEntry(e) : isNsfwEntry(e)) return false
     return true
   })

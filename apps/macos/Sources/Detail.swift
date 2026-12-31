@@ -65,7 +65,7 @@ struct Detail: View {
         .task { themes = await ThemeNames.load(anime.idMal) }
         // Not in Incognito or low data mode, because nobody has asked for a video yet.
         .task {
-            guard anime.id > 0, !library.incognito, anime.isAdult != true, !UserDefaults.standard.bool(forKey: "lowData"),
+            guard anime.id > 0, !library.incognito, !anime.isRestricted, !UserDefaults.standard.bool(forKey: "lowData"),
                   (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
             await withTaskCancellationHandler {
                 await StreamResolver.shared.prepare(

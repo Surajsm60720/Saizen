@@ -1,4 +1,39 @@
-# Stream checks · Saizen 1.5.0 build 3
+# Stream checks
+
+Updated December 31, 2026.
+
+## Where sources come from
+
+`library.cufiy.net` shut down in 2026, so Browse only showed three pinned backup scripts. The apps now read the [community library](https://github.com/xdfkenny/xdfkenny-Modules). Entries it marks as broken, torrent add-ons and non-anime sources are left out. Entries labelled adult appear only in Adult. Two pinned scripts stand in if the library has never loaded. Nothing is installed automatically.
+
+Scripts answer with a plain address, `stream`, a list of names and addresses, or a list of objects. `ModuleRuntime.streamPayload` reads all of them. A stock clip that several scripts return instead of an error is ignored.
+
+## How a scan works
+
+- While a title page is open, the four most reliable sources look the show up. Incognito, low data mode and adult titles skip this.
+- Choosing an episode checks up to eight sources at once, most reliable first. Results appear as they arrive. A source gets 40 seconds.
+- `StreamProbe` reads the playlist and the first bytes of video. If that last check takes over 1.2 seconds, the stream is offered anyway and the player moves on if it fails.
+- All sources share one connection pool. Each keeps its own cookies.
+- Playing a video or closing the sheet stops the scan.
+
+## Timings
+
+Ten titles, two pinned sources, December 31, 2026, on a Mac. The poor network adds 400 ms, limits traffic to 1 Mbit/s and drops 2% of connections. Values are medians over titles that had a source.
+
+| | Before | Now | Now, after 5 s on the title page |
+|---|---:|---:|---:|
+| First source, normal network | 4.7 s | 2.4 s | 2.0 s |
+| Whole scan, normal network | 12.5 s | 3.9 s | 2.9 s |
+| First source, poor network | 10.8 s | 8.0 s | 6.5 s |
+| Whole scan, poor network | 12.8 s | 10.5 s | 7.9 s |
+
+"Before" is two runs and "now" is one run of each kind. The old scanner's player checks bypassed the slow connection, so its poor network numbers are flattering. AnimeGG answered more often in the later runs, which shortens the whole scan.
+
+With 60 made-up sources, of which 10 never answer and 10 fail, the first result came in 0.4 to 1.7 seconds, the main thread never stalled over 10 ms, and memory stayed at 59 MB over three scans. The whole scan took 32 seconds because of the silent ones.
+
+Run `scripts/reliability/latency.sh` for the normal case. For the others, set `SAIZEN_HEAD_START`, and start `slow_proxy.py` and set `SAIZEN_PROXY_PORT`.
+
+# Earlier results · Saizen 1.5.0 build 3
 
 Tested December 26, 2026. The default Cufiy hostname did not resolve. Browse merges successful catalogs independently and includes optional [pinned community scripts](https://github.com/xdfkenny/Sora-Modules/tree/73f865c537ce23fdfd723a60c780ed64f3fca687). The three script URLs were fetched and compared with the tested copies. No module is installed automatically.
 

@@ -33,6 +33,8 @@ public final class ModuleFetchSession: @unchecked Sendable {
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
     config.urlCache = nil
+    config.timeoutIntervalForResource = 30
+    config.httpMaximumConnectionsPerHost = 6
     #if SAIZEN_BENCHMARK
     throttle(config)
     #endif
@@ -108,7 +110,7 @@ public final class ModuleFetchSession: @unchecked Sendable {
     try validateURL(url)
     var req = request
     attachCookies(to: &req)
-    let tracker = RequestDelegate(owner: self)
+    let tracker = RequestDelegate(owner: self, request: request)
     defer { if let task = tracker.task { lock.withLock { running[ObjectIdentifier(task)] = nil } } }
     let (data, resp) = try await Self.connections.data(for: req, delegate: tracker)
     guard let http = resp as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
@@ -199,7 +201,14 @@ private final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecke
   private weak var owner: ModuleFetchSession?
   private(set) var task: URLSessionTask?
 
-  init(owner: ModuleFetchSession) { self.owner = owner }
+  private let firstHost: String?
+  private let moduleSetCookie: Bool
+
+  init(owner: ModuleFetchSession, request: URLRequest) {
+    self.owner = owner
+    firstHost = request.url?.host?.lowercased()
+    moduleSetCookie = request.value(forHTTPHeaderField: "Cookie") != nil
+  }
 
   func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
     self.task = task
@@ -228,6 +237,8 @@ private final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecke
     do {
       try owner.validateURL(url)
       var next = request
+      // URLSession copies the first request's headers. Its cookies stay with the site they were for.
+      if !moduleSetCookie || url.host?.lowercased() != firstHost { next.setValue(nil, forHTTPHeaderField: "Cookie") }
       owner.attachCookies(to: &next)
       completionHandler(next)
     } catch {

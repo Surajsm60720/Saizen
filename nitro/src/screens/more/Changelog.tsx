@@ -43,6 +43,7 @@ export function Changelog() {
               <View key={entry.version}>
                 <Row title={entry.title} subtitle={`${entry.version} · ${formatDate(entry.date)}`}
                   trailing={<Icon symbol={expanded ? 'chevron.up' : 'chevron.down'} size={14} color={theme.text3} weight="semibold" />}
+                  accessibilityLabel={`${entry.title}, ${entry.version}, ${expanded ? 'expanded' : 'collapsed'}`}
                   onPress={() => setOpen(expanded ? open.filter(v => v !== entry.version) : [...open, entry.version])} />
                 {expanded && <Highlights entry={entry} />}
               </View>

@@ -10,7 +10,8 @@ import {
   languageFamily,
   moduleFilterChips,
   rankCatalog,
-  testResultMessage
+  testResultMessage,
+  visibleCatalog
 } from '../../src/lib/app/modules'
 import { candidateKeys, stableOrder } from '../../src/lib/app/sourceOrder'
 import { activeJobs, groupLibrary, jobStatusLine, savedEpisodeLabel } from '../../src/lib/downloads/view'
@@ -132,4 +133,10 @@ describe('downloads view', () => {
     expect(savedEpisodeLabel({ episode: 3, episodeTitle: 'Episode 3' })).toBe('Episode 3')
     expect(savedEpisodeLabel({ episode: 3, episodeTitle: 'The Hero' })).toBe('Episode 3 · The Hero')
   })
+})
+
+test('torrent sources from added catalogs stay out of Browse', () => {
+  const entry = (id: string, streamType: string) =>
+    ({ id, sourceName: id, streamType, scriptUrl: 'https://example.org/a.js', status: 'active', type: 'anime' }) as ModuleCatalogEntry
+  expect(visibleCatalog([entry('good', 'HLS'), entry('swarm', 'Torrent'), entry('torrentio', 'HLS')], 'sfw').map((e) => e.id)).toEqual(['good'])
 })

@@ -1,6 +1,6 @@
 # Saizen native app: status
 
-Updated 31 December 2026. Home, Search, Schedule and More now open working screens. Search supports filters and opens anime details, episode selection and the source picker. The About tab links to character, voice actor, staff and manga pages. More exposes playback and privacy preferences, installed modules, the catalog and HTTPS source entry. The remaining routes are listed below.
+Updated 31 December 2026. Home, Search, Schedule and More now open working screens. Search supports filters and opens anime details, episode selection and the source picker. The About tab links to character, voice actor, staff and manga pages. More covers accounts, modules, downloads, playback, appearance and the changelog. The remaining routes are listed below.
 
 This is the 1.6.0 development baseline. Keep the iOS marketing version at 1.6.0 until the native UI is finalized. The release preflight checks this version.
 
@@ -59,11 +59,13 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 | Check | Result |
 |---|---|
 | `bun run typecheck` | Passes |
-| `bun test` | 67 passed |
+| `bun test` | 87 passed |
 | Secret scan self-test | Passes |
 | Profiles, iPhone 17 and iPhone SE | `tests/ui/scripts/profiles.drive` goes from Search to a character, voice actor, manga, staff member and back to the same tab. `spoilers.drive` checks hidden spoilers and partial dates on iPhone 17 |
 | Accounts & sync | `tests/ui/scripts/accounts.drive` opens and cancels both browser sign-ins, then syncs with a folder on the simulator. A history entry written by hand to that file appeared in Continue Watching, and its removal marker took it away |
-| Release simulator UI | `tests/ui/scripts/search.drive` exercises Home, Search, filters, Frieren details, the empty source picker, Modules, Schedule and Settings |
+| Release simulator UI | `tests/ui/scripts/search.drive` exercises Home, Search, filters, Frieren details, the empty source picker, Modules, Schedule and Settings. Not rerun since sources were installed on that simulator |
+| Modules, downloads, playback and appearance | `screens.drive` opens each screen. `playback.drive` finds a source and plays it. A 487 MB streamed episode was saved on the simulator |
+| Long lists | 300 MAL titles refresh in 0.9 s on a simulated poor network, down from 122 s |
 | Simulator tests, including live AniList fetch, Keychain and HLS playback | 21 passed on iPhone 17 with iOS 27.2, including the UI kit, player dismissal, and profile retry and stale results |
 | Release IPA and device build with libtorrent and VLC | Succeeded with the UI kit and player dismissal fix |
 
@@ -76,8 +78,6 @@ Replace the remaining placeholders in each `index.tsx`. `docs/SCREENS.md` has th
 
 | Folder | Screens | Sheets |
 |---|---|---|
-| `src/screens/title` | | List edit, collections, download picker |
-| `src/screens/more` | Advanced playback, Downloads, Appearance, Changelog | Module filters |
 | `src/screens/adult` | Adult home, search, title, settings | Source tags |
 
 Verify the full path from finding a title to playing it with an installed source.

@@ -99,8 +99,10 @@ enum StreamProbe {
   }
 
   private static func isPage(_ data: Data) -> Bool {
-    guard let first = data.first(where: { !" \n\r\t".utf8.contains($0) }) else { return true }
-    return first == UInt8(ascii: "<") || first == UInt8(ascii: "{")
+    guard let start = data.firstIndex(where: { !" \n\r\t".utf8.contains($0) }) else { return true }
+    guard data[start] == UInt8(ascii: "<") || data[start] == UInt8(ascii: "{") else { return false }
+    // Encrypted video can start with any byte, but it doesn't go on as text.
+    return data[start...].prefix(8).allSatisfy { (0x20...0x7E).contains($0) || [9, 10, 13].contains($0) }
   }
 
   static func parse(_ text: String, base: URL) -> Playlist? {

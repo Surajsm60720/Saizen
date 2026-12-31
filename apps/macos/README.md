@@ -14,7 +14,7 @@ SAIZEN_CONFIGURATION=Release apps/macos/build.sh
 open apps/macos/build/Build/Products/Release/Saizen.app
 ```
 
-The script generates the Xcode project from `project.yml` and reads the two public client IDs from `apps/web/.env.local` when present. Open `apps/macos/Saizen.xcodeproj` to work in Xcode. The release build is locally signed for personal use.
+The script generates the Xcode project from `project.yml` and reads the two public client IDs from `apps/web/.env.local` when present. Open `apps/macos/Saizen.xcodeproj` to work in Xcode. The script signs with the first Apple Development certificate it finds, or with `SAIZEN_SIGN_IDENTITY`. Keep using the same one: macOS ties saved sign-ins and app data to it, and an ad-hoc build asks for access again after every change.
 
 ## Accounts
 
@@ -24,7 +24,7 @@ For a local developer build, set `SAIZEN_CONFIGURE_ANILIST=1` when running the r
 
 ## First watch
 
-Open Modules → Browse, review the script URL and install a module you trust. If the main catalog is unavailable, Browse shows backup sources and any available custom catalogs. Use Retry to fetch the catalog again. You can also add your own HTTPS script. Search for a title, pick an episode and select a different source from the player if needed. The player uses AVKit for audio, embedded subtitles, full screen and Picture in Picture. Sidecar subtitles and source switching are in the player header.
+Open Modules → Browse, review the script URL and install a module you trust. If the library is out of reach, Browse shows the last saved copy. Use Retry to fetch the catalog again. You can also add your own HTTPS script. Search for a title, pick an episode and select a different source from the player if needed. The player uses AVKit for audio, embedded subtitles, full screen and Picture in Picture. Sidecar subtitles and source switching are in the player header.
 
 Home shows local Continue Watching entries. Use Settings to change the completion threshold, autoplay and automatic opening and ending skips. Incognito keeps playback history in memory until you leave the mode. It skips AniSkip requests and persistent module health and last-good updates.
 

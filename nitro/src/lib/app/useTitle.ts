@@ -410,6 +410,9 @@ export function useTitle(id: number) {
   useEffect(() => {
     if (!prepareQuery || getWatchSettings().lowData) return
     const timer = setTimeout(() => {
+      // Someone who has already picked an episode is past the point of preparing.
+      const { searching, playing } = getPlaybackController().getSnapshot()
+      if (searching || playing) return
       void getNative().prepareStreams?.(JSON.parse(prepareQuery)).catch(() => {})
     }, 600)
     return () => {

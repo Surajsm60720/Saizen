@@ -48,14 +48,22 @@ struct AdultBrowser: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.cinema)
         .task(id: [source?.id ?? "", query, title?.id ?? "", String(reload)]) { await load() }
+        .onChange(of: source?.id) {
+            // Titles and tags belong to the source they came from.
+            titleBack()
+            sections = []
+            genres = []
+            query = ""
+        }
         .onDisappear { request?.cancel() }
         .onExitCommand { if title != nil { titleBack() } }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text(title == nil ? "Adult" : "").font(.ui(28, .bold)).accessibilityAddTraits(.isHeader)
-            if title != nil {
+            if title == nil {
+                Text("Adult").font(.ui(28, .bold)).accessibilityAddTraits(.isHeader)
+            } else {
                 Button { titleBack() } label: {
                     Label("Results", systemImage: "chevron.left").font(.ui(14, .semibold))
                 }
@@ -109,6 +117,9 @@ struct AdultBrowser: View {
             }
         }
         .padding(.horizontal, Metrics.margin)
+        if !loading, !error.isEmpty, sections.contains(where: { !$0.1.isEmpty }) {
+            Text(error).font(.ui(13)).foregroundStyle(Color.text2).padding(.horizontal, Metrics.margin)
+        }
         if loading && sections.isEmpty {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
         } else if !error.isEmpty && sections.allSatisfy({ $0.1.isEmpty }) {
@@ -208,6 +219,8 @@ struct AdultBrowser: View {
 
     private func titleBack() {
         request?.cancel()
+        request = nil
+        loadingEpisode = false
         title = nil
         episodes = []
     }
@@ -253,15 +266,21 @@ struct AdultBrowser: View {
                 }
                 if sections.isEmpty { error = "Nothing to show from this source. Search for a title." }
             }
-        } catch { if !Task.isCancelled { self.error = "Couldn’t load this source. Try again." } }
+        } catch {
+            guard !Task.isCancelled else { return }
+            if title == nil, !query.isEmpty { sections = [] }
+            self.error = "Couldn’t load this source. Try again."
+        }
     }
 
     private func resolve(_ title: Title, number: Int, save: Bool) {
         guard let source, episodes.indices.contains(number - 1) else { return }
         let url = episodes[number - 1].id
+        request?.cancel()
         loadingEpisode = true
         request = Task {
-            defer { loadingEpisode = false }
+            // A cancelled request must not unlock the buttons for the one that replaced it.
+            defer { if !Task.isCancelled { loadingEpisode = false } }
             do {
                 let runtime = try await session()
                 defer { runtime.teardown() }

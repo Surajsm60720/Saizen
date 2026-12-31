@@ -110,9 +110,13 @@ private final class Preparing: @unchecked Sendable {
     }
   }
 
+  /// Returns when the lookup ends or the caller is cancelled. The lookup itself goes on, because the
+  /// next scan of the same title may be waiting for it too.
   func wait(_ module: String, _ show: String) async {
     guard let task = lock.withLock({ tasks[module + "|" + show]?.task }) else { return }
-    await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    let (finished, end) = AsyncStream<Void>.makeStream()
+    Task { await task.value; end.finish() }
+    for await _ in finished {}
   }
 
   func stop() {
@@ -256,8 +260,8 @@ public final class StreamResolver: @unchecked Sendable {
         guard !waiting.isEmpty, !Task.isCancelled else { return }
         let index = waiting.removeFirst()
         group.addTask {
+          await Preparing.shared.wait(modules[index].id, lookup.cacheKey)
           let finished = await Self.withLimit(seconds: Self.moduleLimit) {
-            await Preparing.shared.wait(modules[index].id, lookup.cacheKey)
             _ = await Self.resolveOnModule(modules[index], lookup: lookup, episodes: [episode], recordHealth: recordHealth) {
               await found.add($0, at: index)
             }

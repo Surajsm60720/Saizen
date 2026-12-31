@@ -90,6 +90,7 @@ export function Row({
   first: firstProp,
   menu,
   onMenuSelect,
+  accessibilityLabel,
 }: {
   title: string
   subtitle?: string
@@ -109,6 +110,8 @@ export function Row({
   first?: boolean
   menu?: MenuItem[]
   onMenuSelect?: (id: string) => void
+  /** Replaces the spoken title, subtitle and value. */
+  accessibilityLabel?: string
 }) {
   const isFirst = useContext(FirstRow)
   const first = firstProp ?? isFirst
@@ -164,7 +167,7 @@ export function Row({
     return <View style={{ opacity: disabled ? 0.4 : 1 }}>{content}</View>
   }
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={[title, subtitle, value].filter(Boolean).join(', ')} menu={menu} onMenuSelect={onMenuSelect}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? [title, subtitle, value, checked ? 'selected' : null].filter(Boolean).join(', ')} menu={menu} onMenuSelect={onMenuSelect}>
       {content}
     </Pressable>
   )

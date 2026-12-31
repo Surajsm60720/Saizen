@@ -450,7 +450,9 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
 
   @objc func stopResolving(_ call: CAPPluginCall) {
     Task { @MainActor in
-      Self.stopScan()
+      // The title page is still open, so what it looked up stays useful.
+      Self.scan?.cancel()
+      Self.scan = nil
       self.resolve(call, ["ok": true])
     }
   }

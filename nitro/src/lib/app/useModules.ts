@@ -9,6 +9,7 @@ import {
   filterCatalog,
   filterInstalled,
   isNsfwEntry,
+  isTorrentEntry,
   moduleFilterChips,
   isCatalogUrl,
   testResultMessage,
@@ -202,6 +203,7 @@ export function useModules(scope: ModulesScope) {
       throw new Error(showNsfw ? 'This source belongs in Settings → Modules.' : 'This source belongs in Adult → Modules.')
     }
     if (!entry.scriptUrl.toLowerCase().startsWith('https://')) throw new Error('This source doesn’t use a secure address.')
+    if (isTorrentEntry(entry)) throw new Error('Torrent sources aren’t supported.')
     const next = await native.installModule({
       id: entry.id,
       scriptUrl: entry.scriptUrl,

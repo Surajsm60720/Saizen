@@ -104,7 +104,7 @@ struct CollectionSheet: View {
                 }
             }
         } actions: {
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(PrimaryButtonStyle())
+            Button("Done") { create(); dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(PrimaryButtonStyle())
         }
         .frame(width: 440, height: 460)
         .onAppear { naming = collections.lists.isEmpty }

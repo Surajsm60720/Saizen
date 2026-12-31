@@ -315,14 +315,17 @@ struct DownloadBrowser: View {
     private var storage: some View {
         let path = downloads.coordinator.folderPath()
         let busy = !downloads.jobs.isEmpty
+        let hidden = busy && downloads.visible(incognito: library.incognito, adult: library.adultMode).isEmpty
         return GroupedSection(header: "Storage",
-                              footer: busy ? "Delete saved episodes and finish the queue to change folders. Clearing the cache keeps saved episodes."
+                              footer: hidden ? "Some downloads are hidden. Delete them to change folders."
+                                  : busy ? "Delete saved episodes and finish the queue to change folders. Clearing the cache keeps saved episodes."
                                            : "Clearing the cache keeps saved episodes.") {
             GroupedRow(title: "Download folder", detail: path == SaizenStorage.defaultDownloadsDir.path ? "Saizen Downloads" : path) {
                 Menu {
                     Button("Choose folder…", systemImage: "folder") { chooseFolder() }
                     Button("Use default folder", systemImage: "arrow.uturn.backward") {
-                        _ = try? downloads.coordinator.resetFolder(); updateUsage()
+                        do { _ = try downloads.coordinator.resetFolder(); updateUsage() }
+                        catch { downloads.error = "Couldn’t switch to the default folder." }
                     }
                 } label: { Image(systemName: "ellipsis.circle").font(.ui(18)) }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(PressFeedback()).fixedSize()
