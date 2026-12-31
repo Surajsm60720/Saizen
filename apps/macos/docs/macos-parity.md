@@ -8,7 +8,7 @@ Baseline is the iOS v1.5.3 web routes under `apps/web/src/app`, their components
 | Search | Title, multi-genre, year, season, format, status, sort, membership, chips, reset, pagination and saved queries and filters | Match iOS list filtering across pages, handle fallback filters before pagination |
 | Schedule | Monday through Sunday, per-day totals, current season, My list, refresh, earlier today and Up next | Verify live schedule data across a week boundary and time zone changes |
 | Anime | Synopsis, episode thumbnails and names, range selection, progress, source picker, watched state, collections, edit list, Save and Save next | Episode availability and offline detail cache, full franchise traversal and release ordering |
-| Character, staff, manga | Formatted biographies, spoiler controls, linked credits and voice roles, source material, creators and related titles | Richer source details and full credit pagination |
+| Character, staff, manga | Formatted biographies with facts and outside links lifted out, partial birthdays, staff occupation and years active, spoiler controls, anime and manga credits with counts and Load more, voice roles, source material, creators and related titles | Richer source details |
 | Theme tracks | Openings and endings with copy actions using the MAL catalog | AnimeThemes metadata and alternate provider lookup |
 | Player | AVKit, source switching, retry, speed, fit/fill, audio, embedded and sidecar captions, gesture seek, AniSkip, countdown, local history | Custom transport chrome, timeline markers, stall recovery, source-specific caption selection and fallback decoder |
 | Settings, appearance, changelog | In-window settings, accent presets, custom picker, sliders, glass, reset, playback controls, accounts, history sync and release notes | Exact glass behavior and automatic changelog updates |
@@ -41,3 +41,21 @@ Xcode reported that this session lacked authorization to perform UI testing acti
 The 1.0.1 build passed 23 XCTest cases, including live character and voice-actor data, list reconciliation, both AniList request modes, local download pause and resume, and offline playback. The Mac uses an app-managed HTTP session after a background task stalled before the first request. HLS still uses Apple's asset download session. The build passed strict code signature verification. The local AniList credential was provisioned through standard input and stored in Keychain. The sign-in screen opens the browser directly.
 
 Live account authorization, click-through coverage and two-device sync still need verification. The project is a development build.
+
+## iOS look on Mac (development, not released)
+
+Shared tokens and components in [Design.swift](../Sources/Design.swift) follow NitroUI's `tokens.ts`: background `#0a0a0b`, grouped cells `#1c1c1e` with continuous corners, the system font for UI text, Quando only for display titles over artwork and the wordmark, a bold 22-point section header with a quiet trailing action, light rows with hairlines, neutral chips and the accent only on the main action and selection.
+
+| Screen | Change | Verified |
+| --- | --- | --- |
+| Title detail | Full-bleed hero, centred display title, metadata, Watch with source, save, collections and list actions, Episodes / About / Relations segmented control, episode rows with thumbnails, Information facts, songs, cast rails, watch order and source material | Rendered with Frieren (154587) at 720 × 540, 1180 × 800 and 1180 × 2000 on all three tabs |
+| Character, voice actor, staff | Centred portrait, kind and role line, native name, Details group, About with Read more, Links, voice actors, voice roles and credits | Rendered for Frieren (176754), Atsumi Tanezaki (112215) and director Keiichirou Saitou; back from the voice actor returns to the character, then to the title |
+| Home | Hero with centred title, Watch and Details, page dots, wide Continue Watching cards, poster rails with View more | Rendered with live trending data; UI test screenshot of the running app |
+| Search | Capsule field, round filter button, accent chips, Results header, empty and error states | Rendered with sample data |
+| Schedule | Wrapping day chips with counts, Today, refresh, My list or Current season, Coming up and Earlier today rows | Rendered live; the test account's list mode had no entries, so list rows were checked on title detail, which uses the same row |
+| Settings | Sidebar on a grouped cell, inset grouped Playback, Appearance, Accounts, Device sync, Privacy and Changelog panes | Rendered Playback, Appearance and Device sync |
+| Modules, Downloads, Adult, sheets | System type scale and grouped surfaces | Modules and Downloads rendered; Adult and the sheets were not rendered |
+
+Profile fixes: birthdays show only the known parts and drop impossible days; `__Height:__` lines become facts; a line of outside links becomes a Links row while links inside sentences stay as text; staff show occupation, years active, hometown and date of death when present; credits cover anime and manga, show "25 of N" and load more; the profile identity includes the person kind, and results are dropped if the person changes before they arrive.
+
+The 1.0.1 development run passed 27 XCTest cases with live checks (the loopback queue test was skipped without the fixture) and the native click-through UI test.

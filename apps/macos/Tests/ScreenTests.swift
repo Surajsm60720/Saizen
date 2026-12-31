@@ -115,9 +115,10 @@ final class ScreenTests: XCTestCase {
     @MainActor
     func testWindowLayouts() async throws {
         let library = Library()
-        library.trending = [try JSONDecoder().decode(Anime.self, from: Data("""
+        let sample = [try JSONDecoder().decode(Anime.self, from: Data("""
         {"id":42,"title":{"romaji":"Sample"},"coverImage":{},"genres":["Adventure"],"synonyms":[],"episodes":12}
         """.utf8))]
+        library.trending = sample
         library.navigate(.settings)
         let original = library.appearance.frosted
         library.appearance.frosted = false
@@ -145,6 +146,7 @@ final class ScreenTests: XCTestCase {
         }
         for size in [NSSize(width: 720, height: 540), NSSize(width: 1180, height: 800), NSSize(width: 1180, height: 2000)] {
             window.setContentSize(size)
+            library.trending = sample
             library.navigate(.settings)
             for pane in [Preferences.Pane.appearance, .sync, .playback] {
                 library.preferencesPane = pane
