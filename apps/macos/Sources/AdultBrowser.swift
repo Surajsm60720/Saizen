@@ -11,14 +11,14 @@ struct AdultBrowser: View {
             guard let url = (row["url"] ?? row["href"]) as? String, !url.isEmpty else { return nil }
             id = url
             name = (row["title"] ?? row["name"]) as? String ?? "Untitled"
-            if AdultBrowser.blocks(name) { return nil }
+            if AdultBrowser.blocks(name) || AdultBrowser.blocks(url.removingPercentEncoding ?? url) { return nil }
             image = ((row["image"] ?? row["poster"] ?? row["cover"]) as? String).flatMap(URL.init(string:))
         }
     }
 
     /// Sexual content about minors is never listed, searched or shown, whatever a source sends.
-    static func blocks(_ text: String) -> Bool {
-        text.range(of: #"\b(loli\w*|shota\w*|shoutacon|(pre-?)?teens?|under-?age|minors?|child|children|kids?|toddlers?|(middle|high|elementary)?[\s_-]*school[\s_-]*(girl|boy|kid)s?)\b"#,
+    nonisolated static func blocks(_ text: String) -> Bool {
+        text.range(of: #"(?<![a-z0-9])(loli[a-z]*|shota[a-z]*|shoutacon|toddler[a-z]*|(pre-?)?teen[a-z]*|under-?aged?|minors?|child(?!hood)[a-z]*|kid(s|do[a-z]*)?|kindergart[a-z]*|elementary|middle[\s_-]*school[a-z]*|(little|young)[\s_-]+(girl|boy)s?|school[\s_-]*(girl|boy|kid)s?|j[kcs]|joshi[\s_-]*(kou|chuu|shou)[a-z]*)(?![a-z0-9])|ロリ|ショタ|幼女|幼児|児童|小学生|中学生|女子高生|女子校生"#,
                    options: [.regularExpression, .caseInsensitive]) != nil
     }
 

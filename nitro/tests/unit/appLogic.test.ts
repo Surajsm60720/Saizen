@@ -180,6 +180,7 @@ describe('search chips, modules, list edit', () => {
     const media = [{ id: 1 }, { id: 2 }] as never
     expect(applyListMembership(media, 'any', [{ id: 1 }])).toHaveLength(2)
     expect(applyListMembership(media, 'in', [{ id: 1 }]).map((m: { id: number }) => m.id)).toEqual([1])
+    expect(applyListMembership([{ id: 5, idMal: null }] as never, 'in', [{ id: 5, idMal: 5 }])).toHaveLength(0)
     // A MAL-only title keeps its MAL id, which AniList may use for something else.
     const found = [{ id: 5, idMal: 50 }, { id: 6, idMal: 60 }] as never
     expect(applyListMembership(found, 'in', [{ id: 5, idMal: 5 }, { id: 900, idMal: 60 }]).map((m: { id: number }) => m.id)).toEqual([6])

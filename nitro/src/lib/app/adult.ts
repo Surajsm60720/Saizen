@@ -77,6 +77,13 @@ export function mediaIdFromShowUrl(url: string): number {
   return n === 0 ? 1 : n
 }
 
+/** What an Adult screen says when a source fails. Script errors mean nothing to the person reading them. */
+export function adultErrorMessage(error: string): string {
+  if (/^(Update Saizen|Choose a source|This source)|\bspace\b|storage|already/i.test(error)) return error
+  if (/network|offline|internet|connection|timed out|timeout/i.test(error)) return 'Check your connection and try again.'
+  return 'The source returned an error. Try again, or choose another source.'
+}
+
 export async function loadAdultHome(opts?: { force?: boolean }) {
   if (!isAdultModeOn()) {
     return { primaryId: null as string | null, primaryName: '', sections: [] as AdultHomeSection[], error: '' }
@@ -253,11 +260,24 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
   const [moduleId, setModuleId] = useState<string | null>(getAdultPrimaryModuleId)
   const [submitted, setSubmitted] = useState(false)
 
+  const requestId = useRef(0)
+  const source = useRef(moduleId)
+  const again = useRef(() => {})
+
   const refreshMeta = useCallback(async () => {
     if (!isAdultModeOn()) return
     await whenBridgeReady()
     const id = getAdultPrimaryModuleId()
     setModuleId(id)
+    if (id !== source.current) {
+      // Results open on the source they came from, so a new source starts over.
+      source.current = id
+      requestId.current += 1
+      setResults([])
+      setError('')
+      setLoading(false)
+      if (id) again.current()
+    }
     const cached = readAdultHomeSnapshot().genres
     if (cached.length) {
       setGenreOptions(adultGenreCatalog(cached))
@@ -276,7 +296,6 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
     }
   }, [])
 
-  const requestId = useRef(0)
   const [lastQuery, setLastQuery] = useState(bootQ.trim())
 
   const runSearch = useCallback(async (nextTerm: string, nextFilters: AdultSearchFilters) => {
@@ -299,6 +318,8 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
       if (current === requestId.current) setLoading(false)
     }
   }, [])
+
+  again.current = () => void runSearch(lastQuery, filters)
 
   useEffect(() => {
     void refreshMeta()

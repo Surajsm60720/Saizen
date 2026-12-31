@@ -437,6 +437,7 @@ final class Modules {
 
     /// Adult sources are only searched. Nothing about them is recorded.
     private nonisolated static func search(_ module: InstalledModule, _ query: String) async -> (ok: Bool, message: String) {
+        guard !AdultBrowser.blocks(query) else { return (false, "Not tested. Try another title.") }
         do {
             let code = try await ModuleStore.shared.loadScriptSource(for: module.id)
             let session = try ModuleResolveSession(moduleId: module.id, scriptSource: code,

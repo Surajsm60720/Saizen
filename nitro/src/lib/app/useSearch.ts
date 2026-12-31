@@ -19,6 +19,7 @@ import {
   removeChip
 } from './searchFilters'
 
+export const LIST_ERROR = 'Couldn’t load your list. Check your connection and that you’re still signed in.'
 const LIST_STATUSES = ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED']
 
 export function useSearch(active = true) {
@@ -110,7 +111,7 @@ export function useSearch(active = true) {
           sort: nextFilters.sort
         })
         if (current !== requestId.current) return
-        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES)
+        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES).catch(() => { throw new Error(LIST_ERROR) })
         if (current !== requestId.current) return
         const filtered = applyListMembership(out.media, nextFilters.listMembership, list.map((e) => e.media))
         setResults((prev) => (append ? [...prev, ...filtered] : filtered))

@@ -3,7 +3,7 @@ import {
   DEFAULT_SEARCH_FILTERS, MEDIA_FORMAT_OPTIONS, MEDIA_SORT_OPTIONS, MEDIA_STATUS_OPTIONS, SEASON_OPTIONS,
   displayTitle, fetchAniListGenres, searchYearOptions, type AnimeMedia, type AnimeSearchFilters,
 } from '@/lib/anilist'
-import { useSearch } from '@/lib/app/useSearch'
+import { LIST_ERROR, useSearch } from '@/lib/app/useSearch'
 import { openMedia, subscribeSearchPreset, useNav, useSheetPayload } from '@/nav/routes'
 import {
   Button, Chip, ChipRow, EmptyState, IconButton, PickerRow, Row, Screen, SearchField, Section, SectionHeader,
@@ -109,7 +109,7 @@ export function Search() {
           {rows(search.suggestions)}
         </>
       ) : search.loading ? <Spinner /> : search.error ? (
-        <EmptyState symbol="wifi.exclamationmark" title="Search unavailable" message="Check your connection and try again."
+        <EmptyState symbol="wifi.exclamationmark" title="Search unavailable" message={search.error === LIST_ERROR ? LIST_ERROR : 'Check your connection and try again.'}
           action={<Button title="Retry" onPress={() => submit(search.term)} />} />
       ) : search.submitted ? (
         <>

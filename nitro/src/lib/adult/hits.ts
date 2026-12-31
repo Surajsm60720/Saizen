@@ -32,7 +32,17 @@ export function adultTitleHref(
 }
 
 export function allowedAdultHits(value: unknown): AdultSearchHit[] {
-  return Array.isArray(value) ? (value as AdultSearchHit[]).filter((hit) => !isBlockedAdultText(adultHitTitle(hit))) : []
+  return Array.isArray(value) ? (value as AdultSearchHit[]).filter((hit) => !isBlockedAdultText(adultHitTitle(hit)) && !isBlockedAdultText(address(hit))) : []
+}
+
+/** The readable address, because a plain title can sit on a page that says more. */
+function address(hit: AdultSearchHit): string {
+  const url = adultHitUrl(hit) ?? ''
+  try {
+    return decodeURIComponent(url)
+  } catch {
+    return url
+  }
 }
 
 export function allowedAdultSections(value: unknown): AdultHomeSection[] {

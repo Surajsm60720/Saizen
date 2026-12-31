@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ExtraModuleCatalog, InstalledModule, ModuleCatalogEntry } from '@saizen/shared'
 import { searchAnime, type AnimeMedia } from '@/lib/anilist'
+import { isBlockedAdultText } from '@/lib/adult/genres'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 import {
@@ -201,6 +202,7 @@ export function useModules(scope: ModulesScope) {
     const native = getNative()
     if (!native.testModule) return { title: 'Can’t test here', message: 'Testing sources needs the iPhone app.' }
     const query = filters.testQuery.trim()
+    if (showNsfw && isBlockedAdultText(query)) return { title: 'Not tested', message: 'Try another title.' }
     return run(id, async () => {
       try {
         const result = await native.testModule!({ id, query: query || undefined, ...(showNsfw ? {} : await testNames(query)) })

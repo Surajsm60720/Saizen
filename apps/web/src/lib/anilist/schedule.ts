@@ -262,7 +262,7 @@ export async function fetchWeekSchedule(opts?: {
       const malIds = new Map(list.map((e) => [e.media.id, e.media.idMal]))
       items = items.filter(({ media }) => {
         const expected = malIds.get(media.id)
-        return !expected || !media.idMal || expected === media.idMal
+        return !expected || expected === media.idMal
       })
     }
   } else {

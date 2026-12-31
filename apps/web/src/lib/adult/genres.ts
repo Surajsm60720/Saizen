@@ -1,7 +1,8 @@
 import type { AdultGenre } from '@saizen/shared'
 
 /** Sexual content about minors is never listed, searched or shown, whatever a source sends. */
-const BLOCKED = /\b(loli\w*|shota\w*|shoutacon|(pre-?)?teens?|under-?age|minors?|child|children|kids?|toddlers?|(middle|high|elementary)?[\s_-]*school[\s_-]*(girl|boy|kid)s?)\b/i
+const BLOCKED =
+  /(?<![a-z0-9])(loli[a-z]*|shota[a-z]*|shoutacon|toddler[a-z]*|(pre-?)?teen[a-z]*|under-?aged?|minors?|child(?!hood)[a-z]*|kid(s|do[a-z]*)?|kindergart[a-z]*|elementary|middle[\s_-]*school[a-z]*|(little|young)[\s_-]+(girl|boy)s?|school[\s_-]*(girl|boy|kid)s?|j[kcs]|joshi[\s_-]*(kou|chuu|shou)[a-z]*)(?![a-z0-9])|ロリ|ショタ|幼女|幼児|児童|小学生|中学生|女子高生|女子校生/i
 
 export function isBlockedAdultText(text: string): boolean {
   return BLOCKED.test(text)

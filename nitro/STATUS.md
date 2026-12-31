@@ -59,7 +59,7 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 | Check | Result |
 |---|---|
 | `bun run typecheck` | Passes |
-| `bun test` | 93 passed |
+| `bun test` | 94 passed |
 | Secret scan self-test | Passes |
 | Profiles, iPhone 17 and iPhone SE | `tests/ui/scripts/profiles.drive` goes from Search to a character, voice actor, manga, staff member and back to the same tab. `spoilers.drive` checks hidden spoilers and partial dates on iPhone 17 |
 | Accounts & sync | `tests/ui/scripts/accounts.drive` opens and cancels both browser sign-ins, then syncs with a folder on the simulator. A history entry written by hand to that file appeared in Continue Watching, and its removal marker took it away |

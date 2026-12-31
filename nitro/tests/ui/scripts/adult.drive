@@ -1,4 +1,4 @@
-# Adult screens with the stand-in source from tests/ui/fixtures (see README). Leaves Adult Mode off.
+# Adult screens with the stand-in source from tests/ui/fixtures (see README). Start with Adult Mode off; it ends with it on.
 launch
 wait 2
 tap More

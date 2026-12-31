@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { AdultEpisode, AdultHomeSection, AdultSearchHit } from '@saizen/shared'
 import {
-  adultEpisodeLabel, adultEpisodeUrl, playAdultEpisode, saveAdultEpisode, useAdultHome, useAdultSearch, useAdultTitle,
+  adultEpisodeLabel, adultErrorMessage, adultEpisodeUrl, playAdultEpisode, saveAdultEpisode, useAdultHome, useAdultSearch, useAdultTitle,
 } from '@/lib/app/adult'
 import { ADULT_HOME_RAILS, adultHomeRailGenres, type AdultSearchFilters } from '@/lib/adult/genres'
 import { adultHitImage, adultHitTitle, adultHitUrl, preferUnseenAdultHits } from '@/lib/adult/hits'
@@ -69,7 +69,7 @@ export function AdultHome() {
         })}
         {rails.length === 0 && (home.loading ? <Spinner /> : home.error ? (
           <EmptyState symbol="wifi.exclamationmark" title={`Couldn’t load ${primaryName || 'this source'}`}
-            message="Check your connection, or choose another source."
+            message={adultErrorMessage(home.error)}
             action={<Button title="Try again" variant="tinted" onPress={() => void home.reload({ force: true })} />} />
         ) : (
           <EmptyState symbol="rectangle.stack" title="Nothing to browse here" message="This source has no front page. Search for a title instead."
@@ -147,7 +147,7 @@ export function AdultSearch() {
         <Row symbol="magnifyingglass" tone="accent" first title={term.trim() ? `Search for “${term.trim()}”` : 'Clear title'}
           onPress={() => submit(term)} />
       ) : search.loading ? <Spinner /> : search.error ? (
-        <EmptyState symbol="wifi.exclamationmark" title="Couldn’t search" message="Check your connection, or choose another source."
+        <EmptyState symbol="wifi.exclamationmark" title="Couldn’t search" message={adultErrorMessage(search.error)}
           action={<Button title="Try again" variant="tinted" onPress={() => submit(term)} />} />
       ) : search.results.length > 0 ? <>
         <SectionHeader title="Results" accessory={String(search.results.length)} />
@@ -187,7 +187,7 @@ export function AdultTitle() {
         toast(`Downloading ${adultEpisodeLabel(episode, index)}`)
       } else await playAdultEpisode({ moduleId, title: name, episode, index })
     } catch (e) {
-      await alert(save ? 'Couldn’t start the download' : 'Couldn’t play this episode', e instanceof Error ? e.message : String(e))
+      await alert(save ? 'Couldn’t start the download' : 'Couldn’t play this episode', adultErrorMessage(e instanceof Error ? e.message : String(e)))
     } finally {
       setBusy(null)
     }
@@ -214,7 +214,7 @@ export function AdultTitle() {
             loading={busy === 'play:0'} disabled={busy !== null} onPress={() => void run(0, false)} />
         ) : undefined} />
       {loading ? <Spinner /> : error ? (
-        <EmptyState symbol="wifi.exclamationmark" title="Couldn’t load episodes" message="Check your connection and try again."
+        <EmptyState symbol="wifi.exclamationmark" title="Couldn’t load episodes" message={adultErrorMessage(error)}
           action={<Button title="Try again" variant="tinted" onPress={() => void reload()} />} />
       ) : episodes.length === 0 ? (
         <EmptyState symbol="film" title="No episodes here" message="This source doesn’t list any for this title."

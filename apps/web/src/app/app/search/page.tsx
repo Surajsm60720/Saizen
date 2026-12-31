@@ -34,8 +34,8 @@ function applyListMembership(
   list: Array<{ id: number; idMal?: number | null }>
 ): AnimeMedia[] {
   if (membership === 'any') return media
-  // A MAL title AniList doesn't know keeps its MAL id, so compare MAL ids whenever both have one.
-  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal && m.idMal ? e.idMal === m.idMal : e.id === m.id))
+  // A MAL title AniList doesn't know keeps its MAL id, so its MAL id decides.
+  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal ? e.idMal === m.idMal : e.id === m.id))
   return media.filter((m) => listed(m) === (membership === 'in'))
 }
 
@@ -204,7 +204,9 @@ export default function SearchPage() {
           sort: nextFilters.sort
         })
         if (current !== requestId.current) return
-        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES)
+        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES).catch(() => {
+          throw new Error('Couldn’t load your list. Check your connection and that you’re still signed in.')
+        })
         if (current !== requestId.current) return
         const filtered = applyListMembership(out.media, nextFilters.listMembership, list.map((e) => e.media))
         setResults((prev) => (append ? [...prev, ...filtered] : filtered))

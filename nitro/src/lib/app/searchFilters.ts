@@ -12,8 +12,8 @@ export function applyListMembership(
   list: Array<{ id: number; idMal?: number | null }>
 ): AnimeMedia[] {
   if (membership === 'any') return media
-  // A MAL title AniList doesn't know keeps its MAL id, so compare MAL ids whenever both have one.
-  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal && m.idMal ? e.idMal === m.idMal : e.id === m.id))
+  // A MAL title AniList doesn't know keeps its MAL id, so its MAL id decides.
+  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal ? e.idMal === m.idMal : e.id === m.id))
   return media.filter((m) => listed(m) === (membership === 'in'))
 }
 

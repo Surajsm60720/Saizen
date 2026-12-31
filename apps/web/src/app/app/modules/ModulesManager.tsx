@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { searchAnime, type AnimeMedia } from '@/lib/anilist'
+import { isBlockedAdultText } from '@/lib/adult/genres'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 
@@ -265,6 +266,10 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   async function testModule(id: string, name: string) {
     if (!native.testModule) {
       setStatus('Module testing needs the iOS app')
+      return
+    }
+    if (showNsfw && isBlockedAdultText(testQuery)) {
+      setStatus('Not tested. Try another title.')
       return
     }
     setBusyId(id)
