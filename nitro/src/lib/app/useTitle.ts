@@ -141,14 +141,19 @@ export function useTitle(id: number) {
       if (error || (!media && !loading && id)) reload()
       setProbedTick((n) => n + 1)
     }
+    const onOnline = () => {
+      if (cached || error || (!media && !loading && id)) reload()
+    }
     if (typeof window === 'undefined') return
     window.addEventListener('saizen:foreground', onForeground)
     window.addEventListener('focus', onForeground)
+    window.addEventListener('online', onOnline)
     return () => {
       window.removeEventListener('saizen:foreground', onForeground)
       window.removeEventListener('focus', onForeground)
+      window.removeEventListener('online', onOnline)
     }
-  }, [error, media, loading, id, reload])
+  }, [cached, error, media, loading, id, reload])
 
   useEffect(() => {
     if (!id) return

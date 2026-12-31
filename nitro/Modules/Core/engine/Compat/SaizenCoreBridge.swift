@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 import UIKit
 
@@ -18,9 +19,12 @@ public enum SaizenCoreBridge {
   private static let lock = NSLock()
   /// Capacitor invoked plugins on one serial `bridge` queue so call order stayed stable.
   private static let pluginQueue = DispatchQueue(label: "app.saizen.plugin")
+  private static let networkQueue = DispatchQueue(label: "app.saizen.network")
   private static var started = false
   private static var plugins: [String: CAPPlugin & CAPBridgedPlugin] = [:]
   private static var eventHandler: ((String, String) -> Void)?
+  private static var pathMonitor: NWPathMonitor?
+  private static var networkOnline = true
 
   public static func start() {
     lock.lock()
@@ -38,6 +42,7 @@ public enum SaizenCoreBridge {
       register(SaizenPlayerPlugin())
       register(SaizenModulesPlugin())
       register(SaizenTorrentPlugin())
+      startNetworkMonitor()
     }
 
     if Thread.isMainThread {
@@ -86,7 +91,40 @@ public enum SaizenCoreBridge {
   public static func setEventHandler(_ handler: ((String, String) -> Void)?) {
     lock.lock()
     eventHandler = handler
+    let currentOnline = networkOnline
     lock.unlock()
+    if let handler {
+      handler("networkStatus", JSONSanitize.encode(["online": currentOnline]))
+    }
+  }
+
+  public static var isOnline: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return networkOnline
+  }
+
+  private static func startNetworkMonitor() {
+    lock.lock()
+    if pathMonitor != nil {
+      lock.unlock()
+      return
+    }
+    let monitor = NWPathMonitor()
+    pathMonitor = monitor
+    lock.unlock()
+
+    monitor.pathUpdateHandler = { path in
+      let nextOnline = path.status == .satisfied
+      lock.lock()
+      let changed = networkOnline != nextOnline
+      networkOnline = nextOnline
+      lock.unlock()
+      if changed {
+        emit(event: "networkStatus", payload: ["online": nextOnline])
+      }
+    }
+    monitor.start(queue: networkQueue)
   }
 
   static func emit(event: String, payload: [String: Any]) {

@@ -167,6 +167,7 @@ export function listPendingSync(): WatchProgress[] {
 /** Push any locally completed episodes that never reached AniList/MAL (e.g. watched while signed out). */
 export async function flushPendingListSync(): Promise<void> {
   if (isIncognitoMode()) return
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return
   const pending = listPendingSync()
   if (!pending.length) return
   const { syncListProgress } = await import('@/lib/auth/sync')

@@ -23,6 +23,7 @@ export type HostBindings = {
   platform?: string
   userAgent?: string
   onLine?: () => boolean
+  subscribeNetwork?: (listener: (online: boolean) => void) => () => void
   reducedMotion?: () => boolean
   subscribeAppState?: (listener: (state: 'active' | 'inactive' | 'background') => void) => () => void
 }

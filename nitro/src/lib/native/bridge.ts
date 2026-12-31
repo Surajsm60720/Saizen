@@ -27,7 +27,7 @@ import type {
 import { updateWatchProgress } from '@/lib/watch/progress'
 import { getActivePlayback } from '@/lib/watch/activePlayback'
 import { dispatchPlayerAction } from '@/lib/watch/playerActions'
-import { getCore, getHostBindings, type CoreBinding } from '@/host/install'
+import { getCore, getHostBindings, setHostOnline, type CoreBinding } from '@/host/install'
 
 type Json = Record<string, unknown>
 
@@ -75,6 +75,11 @@ function bindCoreEvents(core: CoreBinding) {
       payload = payloadJson ? JSON.parse(payloadJson) : {}
     } catch {
       payload = {}
+    }
+    if (event === 'networkStatus') {
+      const data = asObject(payload)
+      if (typeof data.online === 'boolean') setHostOnline(data.online)
+      return
     }
     if (event === 'sourcesReady') {
       const data = asObject(payload)

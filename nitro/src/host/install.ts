@@ -21,6 +21,8 @@ type InstalledHost = {
 let installed: InstalledHost | null = null
 let hapticHandler: ((kind: HapticKind) => void | Promise<void>) | null = null
 let appStateUnsub: (() => void) | null = null
+let networkUnsub: (() => void) | null = null
+let networkOnlineOverride: boolean | null = null
 
 export function createMemoryBindings(seed?: Map<string, string>): HostBindings {
   return {
@@ -114,9 +116,11 @@ export function installHost(bindings: HostBindings = createMemoryBindings()): vo
     : undefined
   installPolyfills(nativeRandom, { requireNativeRandom: bindings.platform === 'ios' })
 
+  networkOnlineOverride = null
+
   const navigatorShim: Navigator = {
     get onLine() {
-      return bindings.onLine?.() ?? true
+      return networkOnlineOverride ?? bindings.onLine?.() ?? true
     },
     userAgent: bindings.userAgent ?? 'SaizenNitro/1.0',
     share: undefined
@@ -139,6 +143,20 @@ export function installHost(bindings: HostBindings = createMemoryBindings()): vo
       win.dispatchEvent(new Event('saizen:foreground'))
     }
   }) ?? null
+
+  networkUnsub?.()
+  networkUnsub = bindings.subscribeNetwork?.((online) => {
+    setHostOnline(online)
+  }) ?? null
+}
+
+export function setHostOnline(online: boolean): void {
+  if (!installed) return
+  const prev = networkOnlineOverride ?? installed.bindings.onLine?.() ?? true
+  networkOnlineOverride = online
+  if (online !== prev && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  }
 }
 
 export async function installNativeHost(): Promise<void> {
@@ -151,6 +169,9 @@ export async function installNativeHost(): Promise<void> {
 export function resetHostForTests(): void {
   appStateUnsub?.()
   appStateUnsub = null
+  networkUnsub?.()
+  networkUnsub = null
+  networkOnlineOverride = null
   hapticHandler = null
   installed = null
 }
