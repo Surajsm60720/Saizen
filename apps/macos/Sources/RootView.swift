@@ -43,9 +43,11 @@ struct RootView: View {
                     .id(anime.id)
                     .accessibilityHidden(library.person != nil)
                     .allowsHitTesting(library.person == nil)
+                    // Keeps ⌘↩ from starting the title behind a profile.
+                    .disabled(library.person != nil)
             }
             if let person = library.person {
-                PersonProfile(library: library, person: person).id(person.id)
+                PersonProfile(library: library, person: person).id(PersonProfile.Key(person))
                     .transition(.opacity)
             }
         }

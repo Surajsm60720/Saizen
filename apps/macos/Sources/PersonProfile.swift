@@ -112,7 +112,7 @@ struct Biography {
     static func inline(_ text: String) -> String {
         text
             .replacingOccurrences(of: "<br\\s*/?>|</p>", with: "\n", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>\u{1}\u{2}]+>", with: "", options: .regularExpression)
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&#39;", with: "'")
@@ -170,7 +170,7 @@ struct PersonProfile: View {
     }
 
     struct Profile: Decodable {
-        struct PageInfo: Decodable { let hasNextPage: Bool?; let total: Int? }
+        struct PageInfo: Decodable { let hasNextPage: Bool? }
         struct Connection<T: Decodable>: Decodable {
             var edges: [T]
             var pageInfo: PageInfo?
@@ -223,7 +223,7 @@ struct PersonProfile: View {
         var characters: Connection<TitleInfo.Role>?
 
         var creditRows: [Credit] { (media ?? staffMedia)?.edges ?? [] }
-        var creditsTotal: Int? { (media ?? staffMedia)?.pageInfo?.total }
+        var moreCredits: Bool { (media ?? staffMedia)?.pageInfo?.hasNextPage == true }
         var hasMore: Bool {
             (media ?? staffMedia)?.pageInfo?.hasNextPage == true || characters?.pageInfo?.hasNextPage == true
         }
@@ -299,7 +299,7 @@ struct PersonProfile: View {
         static func load(_ person: Person, page: Int = 1) async throws -> Profile {
             struct Response: Decodable { let Character: Profile?; let Staff: Profile? }
             let kind = person.character ? "Character" : "Staff"
-            let pageInfo = "pageInfo { hasNextPage total }"
+            let pageInfo = "pageInfo { hasNextPage }"
             let credits = person.character
                 ? "media(page:$page,perPage:25,sort:[POPULARITY_DESC]) { \(pageInfo) edges { characterRole voiceActors(language:JAPANESE,sort:[RELEVANCE,ID]) { id name { full native } image { large } } node { \(Catalog.fields) isAdult } } }"
                 : "staffMedia(page:$page,perPage:25,sort:[START_DATE_DESC]) { \(pageInfo) edges { staffRole node { \(Catalog.fields) isAdult } } }"
@@ -464,7 +464,7 @@ struct PersonProfile: View {
                 }
                 if !biography.links.isEmpty { links }
                 if let roles = profile.characters?.edges, !roles.isEmpty {
-                    voiceRoles(roles, total: profile.characters?.pageInfo?.total)
+                    voiceRoles(roles, more: profile.characters?.pageInfo?.hasNextPage == true)
                 }
                 credits(profile)
                 if profile.hasMore {
@@ -553,7 +553,7 @@ struct PersonProfile: View {
         }
     }
 
-    private func voiceRoles(_ roles: [TitleInfo.Role], total: Int?) -> some View {
+    private func voiceRoles(_ roles: [TitleInfo.Role], more: Bool) -> some View {
         var seen: Set<Int> = []
         let items = roles.compactMap { row -> Person? in
             guard seen.insert(row.node.id).inserted else { return nil }
@@ -563,7 +563,7 @@ struct PersonProfile: View {
             return character
         }
         return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Voice roles", accessory: countLabel(items.count, total: total)).padding(.top, 28)
+            SectionHeader(title: "Voice roles", accessory: countLabel(items.count, more: more)).padding(.top, 28)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(items) { item in
@@ -579,7 +579,7 @@ struct PersonProfile: View {
         if !titles.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 SectionHeader(title: person.character ? "Appears in" : "Credits",
-                              accessory: countLabel(profile.creditRows.count, total: profile.creditsTotal)).padding(.top, 28)
+                              accessory: countLabel(titles.count, more: profile.moreCredits)).padding(.top, 28)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 170), spacing: 16, alignment: .top)], spacing: 22) {
                     ForEach(titles) { card in
                         Poster(anime: card.anime, subtitle: card.subtitle) { library.open(card.anime) }
@@ -589,9 +589,9 @@ struct PersonProfile: View {
         }
     }
 
-    private func countLabel(_ shown: Int, total: Int?) -> String? {
-        guard let total, total > shown else { return nil }
-        return "\(shown) of \(total)"
+    /// AniList's totals are estimates, so this counts what is on screen.
+    private func countLabel(_ shown: Int, more: Bool) -> String {
+        more ? "\(shown)+" : "\(shown)"
     }
 
     private func loadMore() {

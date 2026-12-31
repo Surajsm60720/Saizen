@@ -30,6 +30,8 @@ final class Library {
     private(set) var section: Section = .home
     var detail: Anime?
     var detailStack: [Anime] = []
+    /// The open tab for each title, so Back returns to the same place.
+    var detailTabs: [Int: Detail.Tab] = [:]
     var person: Person?
     private var personStack: [Person] = []
     var player: Playback?

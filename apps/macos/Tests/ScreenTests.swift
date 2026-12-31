@@ -19,6 +19,7 @@ final class ScreenTests: XCTestCase {
         let speech = Biography("She says \"Nya~!\" a lot. ~!She is a spy!~")
         XCTAssertEqual(speech.parts.map(\.text), ["She says \"Nya~!\" a lot.", "She is a spy"])
         XCTAssertEqual(speech.parts.map(\.spoiler), [false, true])
+        XCTAssertEqual(Biography("I <3 her ~!she dies> later!~ end").parts.map(\.spoiler), [false, true, false])
     }
 
     func testBiographyFormattingAndSpoilers() {
@@ -90,7 +91,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(staff.credits.first?.roles.count, 2)
         XCTAssertEqual(staff.credits.last?.subtitle, "Manga · Original Story")
         XCTAssertTrue(staff.hasMore)
-        XCTAssertEqual(staff.creditsTotal, 140)
+        XCTAssertTrue(staff.moreCredits)
 
         let character = try JSONDecoder().decode(PersonProfile.Profile.self, from: Data("""
         {"description":null,"favourites":0,"age":"1000+","gender":"Female","bloodType":null,
@@ -183,6 +184,7 @@ final class ScreenTests: XCTestCase {
                 try await Task.sleep(for: .seconds(3))
                 try await capture("Home live", size: size)
                 let frieren = try await Catalog.byID(154587)
+                library.detailTabs = [:]
                 library.open(frieren)
                 try await Task.sleep(for: .seconds(4))
                 try await capture("Detail episodes", size: size)
@@ -213,6 +215,10 @@ final class ScreenTests: XCTestCase {
                 library.back()
                 XCTAssertNil(library.person)
                 XCTAssertEqual(library.detail?.id, 154587)
+                library.open(try XCTUnwrap(info.watchOrder(frieren).first { $0.id != frieren.id }))
+                library.back()
+                XCTAssertEqual(library.detail?.id, 154587)
+                XCTAssertEqual(library.detailTabs[154587], .relations)
             }
         }
     }

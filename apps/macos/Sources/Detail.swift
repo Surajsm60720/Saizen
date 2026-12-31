@@ -6,7 +6,6 @@ struct Detail: View {
     let library: Library
     let anime: Anime
     @Environment(Appearance.self) private var appearance
-    @State private var tab = Tab.episodes
     @State private var episode = 1
     @State private var editing = false
     @State private var batch = false
@@ -24,12 +23,16 @@ struct Detail: View {
         anime.episodeCount ?? episodeInfo?.episodeCount
     }
 
+    private var tab: Binding<Tab> {
+        Binding(get: { library.detailTabs[anime.id] ?? .episodes }, set: { library.detailTabs[anime.id] = $0 })
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     hero(width: proxy.size.width)
-                    Picker("Section", selection: $tab) {
+                    Picker("Section", selection: tab) {
                         ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden().controlSize(.large)
@@ -37,7 +40,7 @@ struct Detail: View {
                     .padding(.top, 22)
                     .accessibilityLabel("Title section")
                     VStack(alignment: .leading, spacing: 0) {
-                        switch tab {
+                        switch tab.wrappedValue {
                         case .episodes: episodes
                         case .about: about
                         case .relations: relations
@@ -232,6 +235,7 @@ struct Detail: View {
                 Image(systemName: "play.fill").font(.ui(12)).foregroundStyle(Color.text3)
             }
             .accessibilityLabel("Play episode \(number), \(title)")
+            .accessibilityValue([meta?.runtime.map { "\($0) min" }, status].compactMap { $0 }.joined(separator: ", "))
             .help(meta?.overview ?? title)
             Menu {
                 episodeMenu(number, job: job, watched: watched)
@@ -386,6 +390,8 @@ struct Detail: View {
                        message: "Check your connection and try again.") {
                 Button("Retry") { retry += 1 }.buttonStyle(.bordered)
             }
+        } else if anime.id <= 0 {
+            EmptyState(symbol: "rectangle.stack", title: "No related titles")
         } else {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 32)
                 .accessibilityLabel("Loading related titles")
