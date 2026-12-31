@@ -87,10 +87,36 @@ export function BlurredImage({ uri, layout }: {
   )
 }
 
-export function Rail({ children, height = 230 }: { children: ReactNode; height?: number }) {
+export function Rail({
+  children,
+  height = 230,
+  pageSize = 24,
+}: {
+  children: ReactNode
+  height?: number
+  pageSize?: number
+}) {
+  const theme = useTheme()
+  const items = Children.toArray(children)
+  const [limit, setLimit] = useState(pageSize)
+  const visible = items.length > limit ? items.slice(0, limit) : items
+  const remaining = items.length - visible.length
   return (
     <NativePager layout={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, height, alignItems: 'flex-start', overflow: 'hidden' }}>
-      {children}
+      {visible}
+      {remaining > 0 && (
+        <Pressable
+          onPress={() => setLimit((n) => n + pageSize)}
+          accessibilityLabel={`Show ${Math.min(remaining, pageSize)} more items`}
+          layout={{ width: 96, height: Math.max(96, height - 48), alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+          style={{ background: theme.cell, cornerRadius: 12, cornerCurve: 'continuous' }}
+        >
+          <Icon symbol="plus.circle" size={24} color={theme.accent} />
+          <Text variant="caption" color={theme.accent} layout={{ marginTop: 6 }}>
+            {`+${remaining} more`}
+          </Text>
+        </Pressable>
+      )}
     </NativePager>
   )
 }
