@@ -25,6 +25,7 @@ struct AdultBrowser: View {
     let library: Library
     @AppStorage("adultPrimary") private var selection = ""
     @State private var query = ""
+    @State private var selectedTags: Set<String> = []
     @State private var sections: [(String, [Title])] = []
     @State private var genres: [String] = []
     @State private var title: Title?
@@ -54,12 +55,13 @@ struct AdultBrowser: View {
         .padding(.top, 96)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.cinema)
-        .task(id: [source?.id ?? "", query, title?.id ?? "", String(reload)]) { await load() }
+        .task(id: [source?.id ?? "", query, selectedTags.sorted().joined(separator: ","), title?.id ?? "", String(reload)]) { await load() }
         .onChange(of: source?.id) {
             // Titles and tags belong to the source they came from.
             titleBack()
             sections = []
             genres = []
+            selectedTags = []
             query = ""
         }
         .onDisappear { request?.cancel() }
@@ -115,7 +117,15 @@ struct AdultBrowser: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(genres, id: \.self) { genre in
-                            Chip(title: genre, selected: query == genre) { query = query == genre ? "" : genre }
+                            let on = selectedTags.contains(genre)
+                            Chip(title: genre, selected: on) {
+                                if on { selectedTags.remove(genre) } else { selectedTags.insert(genre) }
+                            }
+                        }
+                        if !selectedTags.isEmpty {
+                            Button("Clear tags") { selectedTags = [] }
+                                .buttonStyle(PressFeedback()).font(.ui(13)).foregroundStyle(Color.text2)
+                                .padding(.leading, 4)
                         }
                     }
                 }
@@ -243,6 +253,14 @@ struct AdultBrowser: View {
         return rows.compactMap(Title.init).filter { seen.insert($0.id).inserted }
     }
 
+    nonisolated static func combineTagResults(_ lists: [[Title]]) -> [Title] {
+        guard let first = lists.first else { return [] }
+        guard lists.count > 1 else { return first }
+        let restSets = lists.dropFirst().map { Set($0.map(\.id)) }
+        let intersection = first.filter { item in restSets.allSatisfy { $0.contains(item.id) } }
+        return intersection
+    }
+
     private func load() async {
         guard source != nil else { return }
         loading = true
@@ -257,11 +275,22 @@ struct AdultBrowser: View {
                 try Task.checkCancellation()
                 episodes = unique(rows)
                 if episodes.isEmpty { error = "No episodes found." }
-            } else if !query.isEmpty {
-                let hits = Self.blocks(query) ? [] : unique(try await runtime.searchResults(query))
+            } else if !query.isEmpty || !selectedTags.isEmpty {
+                let terms = ([query.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }
+                             + selectedTags.sorted()).filter { !Self.blocks($0) }
+                var combined: [Title] = []
+                if !terms.isEmpty {
+                    var sets: [[Title]] = []
+                    for term in terms {
+                        try Task.checkCancellation()
+                        sets.append(unique(try await runtime.searchResults(term)))
+                    }
+                    combined = Self.combineTagResults(sets)
+                }
                 try Task.checkCancellation()
-                sections = [("Results", hits)]
-                if hits.isEmpty { error = "No matches. Try another title." }
+                let heading = selectedTags.isEmpty ? "Results" : selectedTags.sorted().joined(separator: " + ")
+                sections = [(heading, combined)]
+                if combined.isEmpty { error = "No matches. Try another title or fewer tags." }
             } else {
                 let rows = try await runtime.getHomeSections()
                 let tags = try await runtime.getGenres()
