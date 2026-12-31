@@ -11,7 +11,13 @@ if [[ -f ../web/.env.local ]]; then
   done < ../web/.env.local
 fi
 xcodegen generate
-if [[ "${1:-}" == test ]]; then export SAIZEN_BUNDLE_SUFFIX=.tests; fi
+# Tests get their own sandbox. macOS ties a sandbox to the certificate that created it, and a test run
+# hangs on a permission prompt when the two differ.
+if [[ "${1:-}" == test ]]; then export SAIZEN_BUNDLE_SUFFIX="${SAIZEN_BUNDLE_SUFFIX:-.checks}"; fi
+# A named certificate keeps the app's identity the same across builds, so Keychain keeps trusting it.
+# Ad hoc builds still work, but each one has to sign in to its accounts again.
+sign="${SAIZEN_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -nE 's/.*"(Apple Development: [^"]+)".*/\1/p' | head -1)}"
+export SAIZEN_SIGN_IDENTITY="${sign:--}"
 xcodebuild -project Saizen.xcodeproj -scheme Saizen -destination 'platform=macOS' \
   -derivedDataPath build -configuration "${SAIZEN_CONFIGURATION:-Debug}" "${@:-build}"
 if [[ "${SAIZEN_CONFIGURE_ANILIST:-0}" == 1 && "${1:-build}" == build ]]; then

@@ -61,7 +61,7 @@ final class Authorization: NSObject, ASWebAuthenticationPresentationContextProvi
         }
         session = nil
         if provider == .aniList && secret == nil {
-            guard let response = AnilistCallback(callback, expectedState: state) else { throw URLError(.badServerResponse) }
+            guard let response = AnilistCallback(callback) else { throw URLError(.badServerResponse) }
             let expiration = response.expiresIn.flatMap(Double.init).map { Date().addingTimeInterval($0) }
             return AccountToken(access_token: response.token, refresh_token: nil, expires_in: nil, expiresAt: expiration)
         }
@@ -77,8 +77,9 @@ final class Authorization: NSObject, ASWebAuthenticationPresentationContextProvi
     static func authorizationURL(_ provider: Provider, client: String, state: String, verifier: String, hasCredential: Bool) throws -> URL {
         let base = provider == .aniList ? "https://anilist.co/api/v2/oauth/authorize" : "https://myanimelist.net/v1/oauth2/authorize"
         var parts = URLComponents(string: base)!
-        let responseType = provider == .aniList && !hasCredential ? "token" : "code"
-        var values = ["client_id": client, "state": state, "redirect_uri": provider.callback, "response_type": responseType]
+        var values = ["client_id": client, "state": state, "redirect_uri": provider.callback, "response_type": "code"]
+        // AniList refuses its token sign-in when anything else is sent. See AnilistCallback.
+        if provider == .aniList && !hasCredential { values = ["client_id": client, "response_type": "token"] }
         if provider == .mal {
             values["code_challenge"] = verifier
             values["code_challenge_method"] = "plain"

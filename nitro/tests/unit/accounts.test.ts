@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { readAccounts, refreshLists, signInError } from '@/lib/app/accounts'
-import { connectMal, disconnectMal } from '@/lib/auth'
+import { connectAnilist, connectMal, disconnectMal } from '@/lib/auth'
 import { malAccessToken, refreshMalAccessToken, saveMalProgress } from '@/lib/auth/mal-sync'
 import { getMalToken, isAnilistConnected, resetTokenMemoryForTests } from '@/lib/auth/tokens'
 import { fetchViewerAnimeList } from '@/lib/catalog/routed'
@@ -20,7 +20,6 @@ beforeEach(async () => {
   refreshes = 0
   requests = []
   listStatus = 200
-  process.env.NITRO_PUBLIC_MAL_CLIENT_ID ??= 'test-client'
   await installTestApp(createFakeCore({
     'SaizenAuth.getSecureItem': ({ key }) => ({ value: keychain.get(String(key)) ?? null }),
     'SaizenAuth.deleteSecureItem': ({ key }) => { keychain.delete(String(key)) },
@@ -132,15 +131,23 @@ describe('sign-in', () => {
   test('a mismatched state is rejected before any token exchange', async () => {
     const core = createFakeCore({ 'SaizenAuth.authMAL': () => ({ code: 'c', state: 'other' }) })
     await installTestApp(core)
-    localStorage.setItem('saizen:oauth-credentials', JSON.stringify({ malClientId: 'test-client' }))
-    await expect(connectMal()).rejects.toThrow()
+    await expect(connectMal()).rejects.toThrow('state mismatch')
     expect(core.calls.some((call) => call.method === 'exchangeMalToken')).toBe(false)
+  })
+  test('AniList is asked for a token with the two documented parameters only', async () => {
+    const core = createFakeCore({ 'SaizenAuth.authAnilist': () => ({ ok: true }) })
+    await installTestApp(core)
+    await connectAnilist().catch(() => {})
+    const url = new URL(String(core.calls.find((call) => call.method === 'authAnilist')?.args?.url))
+    expect(url.origin + url.pathname).toBe('https://anilist.co/api/v2/oauth/authorize')
+    expect([...url.searchParams.keys()].sort()).toEqual(['client_id', 'response_type'])
+    expect(url.searchParams.get('response_type')).toBe('token')
   })
   test('messages never show setup details, and cancelling is silent', () => {
     expect(signInError('mal', new Error('Sign-in was cancelled'))).toBeNull()
     expect(signInError('mal', new Error('MAL token exchange failed (503) Service Unavailable'))).toContain('isn’t responding')
     for (const raw of ['MAL invalid_client — at myanimelist.net/apiconfig the app needs a secret', 'MAL Client ID missing. Set NITRO_PUBLIC_MAL_CLIENT_ID',
-      'AniList OAuth state mismatch', 'MAL token exchange failed (400) {"error":"unsupported_grant_type"}']) {
+      'MAL OAuth state mismatch', 'MAL token exchange failed (400) {"error":"unsupported_grant_type"}']) {
       expect(signInError('mal', new Error(raw))).not.toMatch(/secret|client|oauth|grant|token|NITRO/i)
     }
     expect(signInError('anilist', new Error('The Internet connection appears to be offline.'))).toContain('connection')

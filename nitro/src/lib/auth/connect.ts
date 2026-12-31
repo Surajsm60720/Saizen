@@ -54,26 +54,22 @@ export async function connectAnilist(): Promise<void> {
     throw new Error('AniList login requires the iOS app')
   }
 
-  const state = randomVerifier(32)
-  // AniList returns the token in the callback fragment to the native session.
+  // Only these two parameters. With `redirect_uri` or `state`, AniList signs the person in and then
+  // answers `unsupported_grant_type`. It redirects to the address saved in the AniList app settings,
+  // and the token comes back in the callback fragment to the native session.
   const url =
     `https://anilist.co/api/v2/oauth/authorize` +
     `?client_id=${encodeURIComponent(anilistClientId)}` +
-    `&response_type=token` +
-    `&state=${encodeURIComponent(state)}` +
-    `&redirect_uri=${encodeURIComponent(ANILIST_REDIRECT_URI)}`
+    `&response_type=token`
 
   if (!native.authAnilist) {
     throw new Error('Native AniList auth unavailable — rebuild the iOS app.')
   }
 
-  const res = await native.authAnilist(url, {
+  await native.authAnilist(url, {
     clientId: anilistClientId,
     redirectUri: ANILIST_REDIRECT_URI
   })
-  if (!('state' in res) || res.state !== state) {
-    throw new Error('AniList OAuth state mismatch')
-  }
 
   // Token was written to Keychain by native — never returned over the bridge.
   forgetCachedToken('anilist')

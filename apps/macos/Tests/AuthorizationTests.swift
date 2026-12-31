@@ -26,7 +26,21 @@ final class AuthorizationTests: XCTestCase {
             let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
             XCTAssertEqual(items.first { $0.name == "response_type" }?.value, provider == .mal ? "code" : "token")
             XCTAssertEqual(items.first { $0.name == "code_challenge" }?.value, provider == .mal ? "sample" : nil)
+            XCTAssertEqual(AnilistCallback.isAuthorizeURL(url), provider == .aniList)
         }
+    }
+
+    func testKeychainReplacesAndClearsAnItem() {
+        let account = "test." + UUID().uuidString
+        defer { SaizenKeychain.delete(account: account) }
+        XCTAssertNil(SaizenKeychain.get(account: account))
+        XCTAssertTrue(SaizenKeychain.set("first", account: account))
+        XCTAssertTrue(SaizenKeychain.set("second", account: account))
+        XCTAssertEqual(SaizenKeychain.get(account: account), "second")
+        XCTAssertTrue(SaizenKeychain.set(SaizenKeychain.cleared, account: account))
+        XCTAssertNil(SaizenKeychain.get(account: account))
+        SaizenKeychain.delete(account: account)
+        XCTAssertNil(SaizenKeychain.get(account: account))
     }
 
     @MainActor

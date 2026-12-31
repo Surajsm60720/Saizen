@@ -127,7 +127,8 @@ public enum AuthSession {
     from presenter: UIViewController?,
     completion: @escaping (Result<URL, Error>) -> Void
   ) {
-    guard let host = topViewController(from: presenter) else {
+    // Any app can open saizen://, and AniList's answer carries nothing to check it against.
+    guard url.host != "anilist.co", let host = topViewController(from: presenter) else {
       completion(.failure(AuthSessionError.noPresentationWindow))
       return
     }
