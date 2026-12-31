@@ -2,10 +2,11 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
+/// Scrolls its children sideways, and snaps to pages when someone listens for them.
 final class HybridKitPager: HybridKitPagerSpec {
   typealias AllowedChildrenType = any View
 
-  let scroll = UIScrollView()
+  let scroll = KitSidewaysScrollView()
   var view: UIView { scroll }
   let layoutNode = LayoutNode()
   var parentReference: (any HybridViewSpec)?
@@ -14,10 +15,10 @@ final class HybridKitPager: HybridKitPagerSpec {
 
   override init() throws {
     try super.init()
-    scroll.isPagingEnabled = true
     scroll.showsHorizontalScrollIndicator = false
     scroll.showsVerticalScrollIndicator = false
-    scroll.alwaysBounceHorizontal = true
+    scroll.isDirectionalLockEnabled = true
+    scroll.scrollsToTop = false
     scroll.delegate = pagerDelegate
     scroll.contentInsetAdjustmentBehavior = .never
     pagerDelegate.onPage = { [weak self] page in
@@ -28,13 +29,25 @@ final class HybridKitPager: HybridKitPagerSpec {
   var onPageChange: (any Callback<Double, Void>)?
 
   func afterUpdate() throws {
-    var maxX: CGFloat = 0
-    var maxY: CGFloat = scroll.bounds.height
-    for child in scroll.subviews {
-      maxX = max(maxX, child.frame.maxX)
-      maxY = max(maxY, child.frame.maxY)
-    }
-    scroll.contentSize = CGSize(width: max(maxX, scroll.bounds.width), height: maxY)
+    scroll.isPagingEnabled = onPageChange != nil
+    scroll.setNeedsLayout()
+  }
+}
+
+/// The layout engine never makes a row wider than the screen, so measure the children themselves.
+/// They get their frames after `afterUpdate`, which is why this happens during layout.
+final class KitSidewaysScrollView: UIScrollView {
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let items = subviews.filter { !$0.isHidden && $0.frame.width > 0 && !isIndicator($0) }
+    guard let first = items.map(\.frame.minX).min(), let last = items.map(\.frame.maxX).max() else { return }
+    // The space before the first item is repeated after the last one.
+    let size = CGSize(width: last + max(0, first), height: bounds.height)
+    if contentSize != size { contentSize = size }
+  }
+
+  private func isIndicator(_ view: UIView) -> Bool {
+    NSStringFromClass(type(of: view)).contains("ScrollIndicator")
   }
 }
 

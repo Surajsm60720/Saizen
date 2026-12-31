@@ -2,8 +2,6 @@ import { ImageLoader } from 'nitro-ui-renderer/hybrids'
 import { Children, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   Image,
-  ScrollView,
-  ScrollViewContent,
   View,
   useViewSize,
   type LayoutLength,
@@ -91,14 +89,9 @@ export function BlurredImage({ uri, layout }: {
 
 export function Rail({ children, height = 230 }: { children: ReactNode; height?: number }) {
   return (
-    <ScrollView
-      layout={{ flex: 0, flexDirection: 'row', height }}
-      showsHorizontalScrollIndicator={false}
-    >
-      <ScrollViewContent layout={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, flexShrink: 0 }}>
-        {children}
-      </ScrollViewContent>
-    </ScrollView>
+    <NativePager layout={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, height, alignItems: 'flex-start', overflow: 'hidden' }}>
+      {children}
+    </NativePager>
   )
 }
 
@@ -111,11 +104,9 @@ export function ChipRow({ children, wrap = false }: { children: ReactNode; wrap?
     )
   }
   return (
-    <ScrollView layout={{ flex: 0, flexDirection: 'row', height: 50 }} showsHorizontalScrollIndicator={false}>
-      <ScrollViewContent layout={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, flexShrink: 0 }}>
-        {children}
-      </ScrollViewContent>
-    </ScrollView>
+    <NativePager layout={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, height: 50, alignItems: 'flex-start', overflow: 'hidden' }}>
+      {children}
+    </NativePager>
   )
 }
 
