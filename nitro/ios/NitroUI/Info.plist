@@ -8,6 +8,8 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Saizen</string>
+	<key>CFBundleName</key>
+	<string>Saizen</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
