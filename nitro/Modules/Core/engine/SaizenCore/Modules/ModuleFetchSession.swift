@@ -43,6 +43,9 @@ public final class ModuleFetchSession: @unchecked Sendable {
     config.httpCookieAcceptPolicy = .never
     config.httpShouldSetCookies = false
     config.urlCache = nil
+    #if SAIZEN_BENCHMARK
+    Self.throttle(config)
+    #endif
 
     let delegate = SessionDelegate()
     self.sessionDelegate = delegate
@@ -52,6 +55,14 @@ public final class ModuleFetchSession: @unchecked Sendable {
     self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: delegateQueue)
     delegate.owner = self
   }
+
+  #if SAIZEN_BENCHMARK
+  /// Sends traffic through the slow-network proxy when the benchmark asks for it.
+  static func throttle(_ config: URLSessionConfiguration) {
+    guard let port = Int(ProcessInfo.processInfo.environment["SAIZEN_PROXY_PORT"] ?? "") else { return }
+    config.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": port]
+  }
+  #endif
 
   public convenience init(seedAllowedHosts: Set<String>, deniedHosts: Set<String> = []) {
     self.init(allowedHosts: seedAllowedHosts, deniedHosts: deniedHosts)

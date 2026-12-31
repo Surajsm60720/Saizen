@@ -42,6 +42,8 @@
 		A1DL0003VALID01 /* SaizenCore/Downloads/DownloadValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */; };
 		A1MD0001MODTYPES01 /* SaizenCore/Modules/ModuleTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */; };
 		A1MD0081RELIABLE01 /* SaizenCore/Modules/ModuleReliability.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */; };
+		A1MD0085WEBAPI0001 /* SaizenCore/Modules/ModuleWebAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0086WEBAPI0002 /* SaizenCore/Modules/ModuleWebAPI.swift */; };
+		A1MD0083PROBE00001 /* SaizenCore/Modules/StreamProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0084PROBE00002 /* SaizenCore/Modules/StreamProbe.swift */; };
 		A1MD0003FETCHSESS01 /* SaizenCore/Modules/ModuleFetchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */; };
 		A1MD0005RUNTIME01 /* SaizenCore/Modules/ModuleRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0006RUNTIME02 /* SaizenCore/Modules/ModuleRuntime.swift */; };
 		A1MD0007LIBCLIENT01 /* SaizenCore/Modules/ModuleLibraryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1MD0008LIBCLIENT02 /* SaizenCore/Modules/ModuleLibraryClient.swift */; };
@@ -95,6 +97,8 @@
 		A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Downloads/DownloadValidation.swift; sourceTree = "<group>"; };
 		A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleTypes.swift; sourceTree = "<group>"; };
 		A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleReliability.swift; sourceTree = "<group>"; };
+		A1MD0086WEBAPI0002 /* SaizenCore/Modules/ModuleWebAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleWebAPI.swift; sourceTree = "<group>"; };
+		A1MD0084PROBE00002 /* SaizenCore/Modules/StreamProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/StreamProbe.swift; sourceTree = "<group>"; };
 		A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleFetchSession.swift; sourceTree = "<group>"; };
 		A1MD0006RUNTIME02 /* SaizenCore/Modules/ModuleRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleRuntime.swift; sourceTree = "<group>"; };
 		A1MD0008LIBCLIENT02 /* SaizenCore/Modules/ModuleLibraryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaizenCore/Modules/ModuleLibraryClient.swift; sourceTree = "<group>"; };
@@ -202,6 +206,8 @@
 				A1DL0004VALID02 /* SaizenCore/Downloads/DownloadValidation.swift */,
 				A1MD0002MODTYPES02 /* SaizenCore/Modules/ModuleTypes.swift */,
 				A1MD0082RELIABLE02 /* SaizenCore/Modules/ModuleReliability.swift */,
+				A1MD0086WEBAPI0002 /* SaizenCore/Modules/ModuleWebAPI.swift */,
+				A1MD0084PROBE00002 /* SaizenCore/Modules/StreamProbe.swift */,
 				A1MD0004FETCHSESS02 /* SaizenCore/Modules/ModuleFetchSession.swift */,
 				A1MD0006RUNTIME02 /* SaizenCore/Modules/ModuleRuntime.swift */,
 				A1MD0008LIBCLIENT02 /* SaizenCore/Modules/ModuleLibraryClient.swift */,
@@ -366,6 +372,8 @@
 				A1DL0003VALID01 /* SaizenCore/Downloads/DownloadValidation.swift in Sources */,
 				A1MD0001MODTYPES01 /* SaizenCore/Modules/ModuleTypes.swift in Sources */,
 				A1MD0081RELIABLE01 /* SaizenCore/Modules/ModuleReliability.swift in Sources */,
+				A1MD0085WEBAPI0001 /* SaizenCore/Modules/ModuleWebAPI.swift in Sources */,
+				A1MD0083PROBE00001 /* SaizenCore/Modules/StreamProbe.swift in Sources */,
 				A1MD0003FETCHSESS01 /* SaizenCore/Modules/ModuleFetchSession.swift in Sources */,
 				A1MD0005RUNTIME01 /* SaizenCore/Modules/ModuleRuntime.swift in Sources */,
 				A1MD0007LIBCLIENT01 /* SaizenCore/Modules/ModuleLibraryClient.swift in Sources */,

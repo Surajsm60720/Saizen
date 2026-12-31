@@ -49,6 +49,7 @@ public final class ModuleResolveSession: @unchecked Sendable {
       context.exceptionHandler = { _, exception in
         NSLog("[Saizen] Module JS exception")
       }
+      ModuleWebAPI.install(in: context)
       installTimers()
       installFetchBridge()
       installPromiseHelpers()
@@ -107,8 +108,10 @@ public final class ModuleResolveSession: @unchecked Sendable {
         }
 
         let didResume = ResumeOnce()
-        let resolveBlock: @convention(block) (JSValue?) -> Void = { value in
+        // Weak, because a promise that never settles would otherwise keep the whole script in memory.
+        let resolveBlock: @convention(block) (JSValue?) -> Void = { [weak self] value in
           didResume.resume {
+            guard let self else { return continuation.resume(throwing: ModuleRuntimeError.sessionEnded) }
             continuation.resume(returning: self.boxedModuleValue(value))
           }
         }
@@ -181,8 +184,7 @@ public final class ModuleResolveSession: @unchecked Sendable {
   public func extractStreamUrl(_ episodeUrl: String) async throws -> [StreamCandidate] {
     clearHarvestedSubtitles()
     let value = try await callModuleFunction("extractStreamUrl", argument: episodeUrl)
-    let decoded = Self.decodeModuleJSON(value) ?? value
-    guard var object = Self.dictionary(from: decoded),
+    guard var object = Self.streamPayload(Self.decodeModuleJSON(value) ?? value),
           let streams = object["streams"] as? [Any] else {
       NSLog(
         "[Saizen] ModuleRuntime extractStreamUrl invalid type=%@",
@@ -216,7 +218,8 @@ public final class ModuleResolveSession: @unchecked Sendable {
       guard let urlString = stream["url"] as? String,
             !urlString.isEmpty,
             let url = URL(string: urlString, relativeTo: baseURL)?.absoluteURL,
-            url.scheme?.lowercased() == "https" else {
+            url.scheme?.lowercased() == "https",
+            url.lastPathComponent != Self.placeholderVideo else {
         return nil
       }
 
@@ -606,10 +609,20 @@ public final class ModuleResolveSession: @unchecked Sendable {
   }
 
   private func callModuleFunction(_ name: String, argument: String) async throws -> Any {
+    let didResume = ResumeOnce()
+    return try await withTaskCancellationHandler {
+      try await run(name, argument: argument, didResume: didResume)
+    } onCancel: {
+      didResume.cancel()
+    }
+  }
+
+  private func run(_ name: String, argument: String, didResume: ResumeOnce) async throws -> Any {
     try await withCheckedThrowingContinuation { continuation in
+      didResume.onCancel { continuation.resume(throwing: CancellationError()) }
       contextQueue.async {
         guard !self.isTornDown else {
-          continuation.resume(throwing: ModuleRuntimeError.sessionEnded)
+          didResume.resume { continuation.resume(throwing: ModuleRuntimeError.sessionEnded) }
           return
         }
 
@@ -618,26 +631,28 @@ public final class ModuleResolveSession: @unchecked Sendable {
         #endif
 
         guard let function = self.context.objectForKeyedSubscript(name), !function.isUndefined else {
-          continuation.resume(throwing: ModuleRuntimeError.missingFunction(name))
+          didResume.resume { continuation.resume(throwing: ModuleRuntimeError.missingFunction(name)) }
           return
         }
 
         let result = function.call(withArguments: [argument])
         if let exception = self.context.exception {
           self.context.exception = nil
-          continuation.resume(throwing: ModuleRuntimeError.scriptError(exception.toString() ?? "unknown"))
+          let message = exception.toString() ?? "unknown"
+          didResume.resume { continuation.resume(throwing: ModuleRuntimeError.scriptError(message)) }
           return
         }
 
-        let didResume = ResumeOnce()
         // A stalled promise must not keep every other source waiting.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 12) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15) {
           didResume.resume {
             continuation.resume(throwing: ModuleRuntimeError.scriptError("Source timed out"))
           }
         }
-        let resolveBlock: @convention(block) (JSValue?) -> Void = { value in
+        // Weak, because a promise that never settles would otherwise keep the whole script in memory.
+        let resolveBlock: @convention(block) (JSValue?) -> Void = { [weak self] value in
           didResume.resume {
+            guard let self else { return continuation.resume(throwing: ModuleRuntimeError.sessionEnded) }
             continuation.resume(returning: self.boxedModuleValue(value))
           }
         }
@@ -744,6 +759,37 @@ public final class ModuleResolveSession: @unchecked Sendable {
     }
   }
 
+  /// The clip many scripts return instead of an error. It plays, but it isn't the episode.
+  private static let placeholderVideo = "avolvc.mp4"
+
+  /// Scripts answer with a plain address, `stream`, a list of names and addresses, or a list of objects.
+  /// All of them become `streams`, a list of objects.
+  static func streamPayload(_ value: Any) -> [String: Any]? {
+    func isAddress(_ text: String) -> Bool { text.lowercased().hasPrefix("http") }
+    func rows(_ list: [Any]) -> [Any] {
+      var title: String?
+      return list.compactMap { item -> Any? in
+        guard let text = item as? String else { return item }
+        guard isAddress(text) else { title = text; return nil }
+        defer { title = nil }
+        return ["url": text].merging(title.map { ["title": $0] } ?? [:]) { first, _ in first }
+      }
+    }
+    if let text = value as? String { return isAddress(text) ? ["streams": rows([text])] : nil }
+    if let list = value as? [Any] { return ["streams": rows(list)] }
+    guard var object = dictionary(from: value) else { return nil }
+    if let list = object["streams"] as? [Any], !list.isEmpty {
+      object["streams"] = rows(list)
+    } else if let text = object["streams"] as? String ?? object["stream"] as? String ?? object["url"] as? String, isAddress(text) {
+      var row: [String: Any] = ["url": text]
+      row["headers"] = object["headers"]
+      object["streams"] = [row]
+    } else if let stream = dictionary(from: object["stream"]) {
+      object["streams"] = [stream]
+    }
+    return object
+  }
+
   private static func decodeModuleJSON(_ value: Any) -> Any? {
     if let string = value as? String {
       let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -813,6 +859,8 @@ public final class ModuleResolveSession: @unchecked Sendable {
 private final class ResumeOnce: @unchecked Sendable {
   private let lock = NSLock()
   private var didResume = false
+  private var cancelled = false
+  private var cancellation: (() -> Void)?
 
   func resume(_ block: () -> Void) {
     lock.lock()
@@ -821,8 +869,26 @@ private final class ResumeOnce: @unchecked Sendable {
       return
     }
     didResume = true
+    cancellation = nil
     lock.unlock()
     block()
+  }
+
+  /// Runs `block` once if the caller gives up, including when it already has.
+  func onCancel(_ block: @escaping () -> Void) {
+    lock.lock()
+    cancellation = block
+    let now = cancelled
+    lock.unlock()
+    if now { cancel() }
+  }
+
+  func cancel() {
+    lock.lock()
+    cancelled = true
+    let block = cancellation
+    lock.unlock()
+    if let block { resume(block) }
   }
 }
 

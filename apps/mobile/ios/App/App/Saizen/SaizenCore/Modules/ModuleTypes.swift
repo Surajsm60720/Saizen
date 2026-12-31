@@ -67,6 +67,9 @@ public struct ModuleCatalogEntry: Codable, Sendable {
   public var quality: String?
   /// Adult catalog flag (`nsfw: true` or legacy `1`).
   public var nsfw: Bool?
+  public var language: String?
+  /// Result of the library's own daily check: `working` or `unchecked`. Nil when a catalog has none.
+  public var health: String?
 
   public init(
     id: String,
@@ -77,7 +80,9 @@ public struct ModuleCatalogEntry: Codable, Sendable {
     status: String? = nil,
     type: String? = nil,
     quality: String? = nil,
-    nsfw: Bool? = nil
+    nsfw: Bool? = nil,
+    language: String? = nil,
+    health: String? = nil
   ) {
     self.id = id
     self.sourceName = sourceName
@@ -88,12 +93,14 @@ public struct ModuleCatalogEntry: Codable, Sendable {
     self.type = type
     self.quality = quality
     self.nsfw = nsfw
+    self.language = language
+    self.health = health
   }
 
   public var isNsfw: Bool { nsfw == true }
 
   private enum CodingKeys: String, CodingKey {
-    case id, sourceName, scriptUrl, baseUrl, streamType, status, type, quality, nsfw
+    case id, sourceName, scriptUrl, baseUrl, streamType, status, type, quality, nsfw, language, health
   }
 
   public init(from decoder: Decoder) throws {
@@ -106,6 +113,8 @@ public struct ModuleCatalogEntry: Codable, Sendable {
     status = try c.decodeIfPresent(String.self, forKey: .status)
     type = try c.decodeIfPresent(String.self, forKey: .type)
     quality = try c.decodeIfPresent(String.self, forKey: .quality)
+    language = try? c.decodeIfPresent(String.self, forKey: .language)
+    health = try? c.decodeIfPresent(String.self, forKey: .health)
     if let b = try? c.decodeIfPresent(Bool.self, forKey: .nsfw) {
       nsfw = b
     } else if let i = try? c.decodeIfPresent(Int.self, forKey: .nsfw) {

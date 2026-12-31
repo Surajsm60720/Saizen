@@ -193,6 +193,7 @@ public class SaizenPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     PlaybackProgressReporter.shared.resetThrottle()
 
     DispatchQueue.main.async {
+      SaizenModulesPlugin.stopScan()
       guard let root = self.bridge?.viewController else {
         call.reject("No view controller")
         return

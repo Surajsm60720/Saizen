@@ -820,7 +820,11 @@ public final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, AV
 
   private func rememberPackage(_ task: AVAssetDownloadTask, _ location: URL) {
     let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
-    guard let path = Self.relativePath(of: location.resolvingSymlinksInPath(), under: home) else { return }
+    // iOS and macOS 27 hand over "/.nofollow/<real path>", which never matches the home folder.
+    let marker = "/.nofollow/"
+    let real = location.path.hasPrefix(marker)
+      ? URL(fileURLWithPath: String(location.path.dropFirst(marker.count - 1))) : location
+    guard let path = Self.relativePath(of: real.resolvingSymlinksInPath(), under: home) else { return }
     lock.lock()
     if let id = hlsTasks[task.taskIdentifier] ?? task.taskDescription,
        let index = manifest.jobs.firstIndex(where: { $0.id == id }) {

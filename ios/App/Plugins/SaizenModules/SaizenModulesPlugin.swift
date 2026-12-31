@@ -19,6 +19,7 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "reorderModules", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "removeModule", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveStreams", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "stopResolving", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveStreamsBatch", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "resolveAndPlay", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "recordModuleSuccess", returnType: CAPPluginReturnPromise),
@@ -414,6 +415,22 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     }
   }
 
+  @MainActor private static var scan: Task<Void, Never>?
+
+  /// Ends the running search. Whatever it found so far is returned to its caller, and the
+  /// connection is free for the video.
+  @MainActor static func stopScan() {
+    scan?.cancel()
+    scan = nil
+  }
+
+  @objc func stopResolving(_ call: CAPPluginCall) {
+    Task { @MainActor in
+      Self.stopScan()
+      self.resolve(call, ["ok": true])
+    }
+  }
+
   @objc func resolveStreams(_ call: CAPPluginCall) {
     guard let title = call.getString("title")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
       reject(call, "Missing title")
@@ -429,7 +446,7 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     let fast = call.getBool("fast") ?? false
     let allowNsfw = call.getBool("allowNsfw") ?? false
 
-    Task {
+    let work = Task {
       do {
         let candidates: [StreamCandidate]
         if fast {
@@ -465,6 +482,11 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
       } catch {
         self.reject(call, error.localizedDescription)
       }
+    }
+    guard !fast else { return }
+    Task { @MainActor in
+      Self.stopScan()
+      Self.scan = work
     }
   }
 

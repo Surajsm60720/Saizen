@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 #if canImport(UIKit)
 import UIKit
@@ -152,6 +151,21 @@ public final class StreamResolver: @unchecked Sendable {
 
   // MARK: - Resolve
 
+  private static let concurrentModules = 8
+  /// One slow source may use this long before the scan moves on without it.
+  private static let moduleLimit: Double = 40
+
+  /// False when the time ran out first.
+  private static func withLimit(seconds: Double, _ work: @escaping @Sendable () async -> Void) async -> Bool {
+    await withTaskGroup(of: Bool.self) { group in
+      group.addTask { await work(); return true }
+      group.addTask { try? await Task.sleep(for: .seconds(seconds)); return false }
+      let finished = await group.next() ?? true
+      group.cancelAll()
+      return finished
+    }
+  }
+
   private static func enabledModules(allowNsfw: Bool) -> [InstalledModule] {
     ModuleStore.shared.list().filter { module in
       guard module.enabled else { return false }
@@ -178,24 +192,33 @@ public final class StreamResolver: @unchecked Sendable {
     let lookup = ShowLookup(title, query: query, aliases: aliases, expected: expectedEpisodes, format: format, id: anilistId)
 
     let previous = ModuleStore.shared.lastGoodModule(anilistId: anilistId)
-    var pending = modules.count
-    var buckets = Array(repeating: [StreamCandidate](), count: modules.count)
-
-    await withTaskGroup(of: (Int, [StreamCandidate]).self) { group in
-      for (index, module) in modules.enumerated() {
-        group.addTask {
-          let found = await Self.resolveOnModule(module, lookup: lookup, episodes: [episode], recordHealth: recordHealth)[episode] ?? []
-          return (index, found)
-        }
-      }
-      for await (index, found) in group {
-        buckets[index] = found
-        pending -= 1
-        if pending > 0, !found.isEmpty {
-          await onReady?(Self.rankCandidates(buckets.flatMap { $0 }, lastGood: previous))
-        }
-      }
+    let found = FoundStreams(count: modules.count) { streams in
+      await onReady?(Self.rankCandidates(streams, lastGood: previous))
     }
+    // Most reliable first, a few at a time, so a long list of sources can't flood a slow connection.
+    let rank = Dictionary(uniqueKeysWithValues: Self.orderModulesForDownload(modules, lastGood: previous)
+      .enumerated().map { ($1.id, $0) })
+    var waiting = modules.indices.sorted { rank[modules[$0].id, default: 0] < rank[modules[$1].id, default: 0] }
+    await withTaskGroup(of: Void.self) { group in
+      func startNext() {
+        guard !waiting.isEmpty, !Task.isCancelled else { return }
+        let index = waiting.removeFirst()
+        group.addTask {
+          let finished = await Self.withLimit(seconds: Self.moduleLimit) {
+            _ = await Self.resolveOnModule(modules[index], lookup: lookup, episodes: [episode], recordHealth: recordHealth) {
+              await found.add($0, at: index)
+            }
+          }
+          // A source that never answers has to lose its place at the front.
+          if !finished, recordHealth, !Task.isCancelled {
+            ModuleHealth.shared.record(modules[index].id, "error", incomplete: false, height: 0)
+          }
+        }
+      }
+      for _ in 0..<Self.concurrentModules { startNext() }
+      while await group.next() != nil { startNext() }
+    }
+    let buckets = await found.finish()
 
     let collected = buckets.flatMap { $0 }
     let lastGood = ModuleStore.shared.lastGoodModule(anilistId: anilistId)
@@ -391,10 +414,15 @@ public final class StreamResolver: @unchecked Sendable {
   // MARK: - Per-module chain
 
   static func resolveOnModule(
-    _ module: InstalledModule, lookup: ShowLookup, episodes: [Int], recordHealth: Bool = true
+    _ module: InstalledModule, lookup: ShowLookup, episodes: [Int], recordHealth: Bool = true,
+    onFound: (@Sendable ([StreamCandidate]) async -> Void)? = nil
   ) async -> [Int: [StreamCandidate]] {
     let id = module.id
-    let health = recordHealth ? ModuleHealth.shared : nil
+    // A scan that was stopped says nothing about the source.
+    func record(_ outcome: String, incomplete: Bool = false, height: Int = 0) {
+      guard recordHealth, !Task.isCancelled else { return }
+      ModuleHealth.shared.record(id, outcome, incomplete: incomplete, height: height)
+    }
     let cache = ShowResolveCache.shared
     do {
       let source = try await ModuleStore.shared.loadScriptSource(for: id)
@@ -403,17 +431,21 @@ public final class StreamResolver: @unchecked Sendable {
       defer { session.teardown() }
       var show = cache.cachedShowURL(moduleId: id, query: lookup.cacheKey)
       if show == nil {
-        for title in lookup.titles.prefix(4) {
-          if Task.isCancelled { return [:] }
-          let rows = try await session.searchResults(title)
-          if let url = lookup.bestURL(rows) {
-            show = url
-            break
+        let titles = Array(lookup.titles.prefix(4))
+        if let first = titles.first { show = lookup.bestURL(try await session.searchResults(first)) }
+        // Other spellings only when the main title finds nothing, and then all together.
+        if show == nil, titles.count > 1 {
+          let rows = await withTaskGroup(of: [[String: Any]].self) { group in
+            for title in titles.dropFirst() {
+              group.addTask { (try? await session.searchResults(title)) ?? [] }
+            }
+            return await group.reduce(into: []) { $0 += $1 }
           }
+          show = lookup.bestURL(rows)
         }
       }
       guard let show else {
-        health?.record(id, "noMatch")
+        record("noMatch")
         return [:]
       }
       let rows: [[String: Any]]
@@ -432,55 +464,60 @@ public final class StreamResolver: @unchecked Sendable {
       for ep in episodes {
         if Task.isCancelled { break }
         guard let url = pickEpisodeURL(from: rows, episode: ep) else {
-          health?.record(id, "missing", incomplete: true)
+          record("missing", incomplete: true)
           continue
         }
         do {
           let raw = try await session.extractStreamUrl(url)
-          var verified = await verify(raw)
+          let verified = await verify(raw, incomplete: incomplete, onFound: onFound)
           guard !verified.isEmpty else {
-            health?.record(id, raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
+            record(raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
             continue
           }
-          for index in verified.indices { verified[index].incomplete = incomplete }
           results[ep] = verified
-          health?.record(id, "ready", incomplete: incomplete,
+          record("ready", incomplete: incomplete,
                         height: verified.map { parseQuality($0.quality) }.max() ?? 0)
         } catch {
-          health?.record(id, "error", incomplete: incomplete)
+          record("error", incomplete: incomplete)
         }
       }
       return results
     } catch {
-      health?.record(id, "error")
+      record("error")
       return [:]
     }
   }
 
-  private static func verify(_ streams: [StreamCandidate]) async -> [StreamCandidate] {
-    var verified: [StreamCandidate] = []
-    // Bound concurrent players per source and preserve the module's order.
-    for start in stride(from: 0, to: streams.count, by: 2) {
-      if Task.isCancelled { break }
-      await withTaskGroup(of: (Int, StreamCandidate?).self) { group in
-        for index in start..<min(start + 2, streams.count) {
-          group.addTask {
-            var candidate = streams[index]
-            guard candidate.url.scheme?.lowercased() == "https",
-                  let probe = await probePlayback(url: candidate.url, headers: candidate.headers,
-                                                   timeout: candidate.kind == .mp4 ? 18 : 10)
-            else { return (index, nil) }
-            candidate.quality = "\(probe.height)p"
-            if probe.hls { candidate.kind = .hls }
-            return (index, candidate)
-          }
+  private static func verify(
+    _ streams: [StreamCandidate], incomplete: Bool, onFound: (@Sendable ([StreamCandidate]) async -> Void)?
+  ) async -> [StreamCandidate] {
+    var verified: [Int: StreamCandidate] = [:]
+    await withTaskGroup(of: (Int, StreamCandidate?).self) { group in
+      var next = 0
+      func start() {
+        guard next < streams.count, !Task.isCancelled else { return }
+        let index = next
+        next += 1
+        group.addTask {
+          var candidate = streams[index]
+          guard let probe = await StreamProbe.check(candidate) else { return (index, nil) }
+          if probe.height > 0 { candidate.quality = "\(probe.height)p" }
+          if probe.hls { candidate.kind = .hls }
+          candidate.incomplete = incomplete
+          return (index, candidate)
         }
-        var checks: [(Int, StreamCandidate?)] = []
-        for await result in group { checks.append(result) }
-        verified += checks.sorted { $0.0 < $1.0 }.compactMap { $0.1 }
+      }
+      for _ in 0..<4 { start() }
+      while let (index, candidate) = await group.next() {
+        if let candidate {
+          verified[index] = candidate
+          // Keep the module's own order.
+          await onFound?(verified.sorted { $0.key < $1.key }.map(\.value))
+        }
+        start()
       }
     }
-    return verified
+    return verified.sorted { $0.key < $1.key }.map(\.value)
   }
 
   private static func pickEpisodeURL(from episodes: [[String: Any]], episode: Int) -> String? {
@@ -515,57 +552,6 @@ public final class StreamResolver: @unchecked Sendable {
       if let number = Double(digits) { return Int(exactly: number) }
     }
     return nil
-  }
-
-  // MARK: - Playback probe
-
-  /// Wait for AVPlayerItem readyToPlay / failed (immediate-ish). Timeout → treat as failure.
-  private static func probePlayback(url: URL, headers: [String: String], timeout: TimeInterval = 10) async -> (height: Int, hls: Bool)? {
-    await withCheckedContinuation { continuation in
-      let resume = ResumeOnceBox()
-      DispatchQueue.main.async {
-        let opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": headers]
-        let asset = AVURLAsset(url: url, options: opts)
-        let item = AVPlayerItem(asset: asset)
-        let player = AVPlayer(playerItem: item)
-
-        var observer: NSKeyValueObservation?
-        let finish: @MainActor @Sendable ((Int, Bool)?) -> Void = { result in
-          resume.resume {
-            observer?.invalidate()
-            observer = nil
-            player.replaceCurrentItem(with: nil)
-            continuation.resume(returning: result)
-          }
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-          finish(nil)
-        }
-
-        observer = item.observe(\.status, options: [.initial, .new]) { item, _ in
-          switch item.status {
-          case .readyToPlay:
-            Task { @MainActor in
-              // HLS can expose variants before its video tracks materialize.
-              let variants = (try? await asset.load(.variants)) ?? []
-              var height = variants.compactMap { $0.videoAttributes?.presentationSize.height }.max() ?? 0
-              if height == 0 { height = item.presentationSize.height }
-              if height == 0, let track = try? await asset.loadTracks(withMediaType: .video).first {
-                height = (try? await track.load(.naturalSize))?.height ?? 0
-              }
-              finish(height.isFinite && height > 0 && height < 65536 ? (Int(height), !variants.isEmpty) : nil)
-            }
-          case .failed:
-            Task { @MainActor in finish(nil) }
-          case .unknown:
-            break
-          @unknown default:
-            break
-          }
-        }
-      }
-    }
   }
 
 #if canImport(UIKit)
@@ -634,18 +620,31 @@ public final class StreamResolver: @unchecked Sendable {
   #endif
 }
 
-private final class ResumeOnceBox: @unchecked Sendable {
-  private let lock = NSLock()
-  private var didResume = false
+/// Collects verified streams per module and reports them in short batches, so a list doesn't
+/// redraw for every single stream and the first pick can see its neighbours.
+private actor FoundStreams {
+  private var buckets: [[StreamCandidate]]
+  private var pending: Task<Void, Never>?
+  private let report: @Sendable ([StreamCandidate]) async -> Void
 
-  func resume(_ block: () -> Void) {
-    lock.lock()
-    guard !didResume else {
-      lock.unlock()
-      return
+  init(count: Int, report: @escaping @Sendable ([StreamCandidate]) async -> Void) {
+    buckets = Array(repeating: [], count: count)
+    self.report = report
+  }
+
+  func add(_ streams: [StreamCandidate], at index: Int) {
+    buckets[index] = streams
+    guard pending == nil else { return }
+    pending = Task {
+      try? await Task.sleep(for: .milliseconds(200))
+      guard !Task.isCancelled else { return }
+      pending = nil
+      await report(buckets.flatMap { $0 })
     }
-    didResume = true
-    lock.unlock()
-    block()
+  }
+
+  func finish() -> [[StreamCandidate]] {
+    pending?.cancel()
+    return buckets
   }
 }

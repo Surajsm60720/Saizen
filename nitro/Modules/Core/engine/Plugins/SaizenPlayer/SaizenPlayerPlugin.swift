@@ -190,6 +190,7 @@ public class SaizenPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     PlaybackProgressReporter.shared.resetThrottle()
 
     DispatchQueue.main.async {
+      SaizenModulesPlugin.stopScan()
       SaizenPresenter.whenReadyForPlayback { presenter in
         guard let presenter else {
           call.reject("No view controller")

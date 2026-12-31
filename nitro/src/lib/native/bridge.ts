@@ -228,6 +228,9 @@ export async function installSaizenBridge(): Promise<void> {
         if (requestId) sourceWaiters.delete(requestId)
       }
     },
+    async stopResolving() {
+      await invoke(core, 'SaizenModules', 'stopResolving')
+    },
     async resolveStreamsBatch(options: ResolveStreamsBatchOptions) {
       const { results } = await invoke<{ results: ResolveStreamsBatchEntry[] }>(
         core,

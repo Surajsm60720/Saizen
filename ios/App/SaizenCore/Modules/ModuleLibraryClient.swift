@@ -79,7 +79,6 @@ public enum ModuleLibraryClient {
     let root = "https://raw.githubusercontent.com/xdfkenny/Sora-Modules/73f865c537ce23fdfd723a60c780ed64f3fca687"
     return [
       ("animegg", "AnimeGG", "https://www.animegg.org/", "MP4"),
-      ("anizone", "AniZone", "https://anizone.to/", "HLS"),
       ("animeunity", "AnimeUnity (Italian)", "https://animeunity.cv/", "HLS")
     ].map { slug, name, base, kind in
       let directory = slug == "animeunity" ? "AnimeUnity" : slug
@@ -117,7 +116,7 @@ public enum ModuleLibraryClient {
     }
     let unavailable = urls.indices.filter { catalogs[$0] == nil }.map { urls[$0] }
     if catalogs[0] == nil { catalogs[0] = savedLibrary() }
-    // The three pinned sources only stand in for a library that has never loaded.
+    // The pinned sources only stand in for a library that has never loaded.
     return (merge(catalogs.compactMap { $0 }, backups: catalogs[0] == nil), unavailable)
   }
 
@@ -187,15 +186,18 @@ public enum ModuleLibraryClient {
             !item.id.hasSuffix("-shirox") else { return nil }
       let kinds = (item.category + "/" + (detail.type ?? "")).lowercased()
       let stream = detail.streamType ?? ""
-      guard kinds.contains("anime"), !(kinds + stream.lowercased()).contains("torrent") else { return nil }
+      let labels = [item.id, item.name, detail.sourceName ?? "", kinds, stream].joined(separator: " ").lowercased()
+      guard kinds.contains("anime"), !labels.contains("torrent") else { return nil }
+      // The library lists no adult sources today. One added later belongs in Adult, not here.
+      let nsfw = ["hentai", "adult", "nsfw", "porn", "18+"].contains { labels.contains($0) }
       let health = status[item.id]?.status
       guard health != "broken" else { return nil }
-      // Keep the identifier people already have installed for the three original sources.
+      // Keep the identifier people already have installed for the original sources.
       let known = backupEntries.first { $0.id == "backup-" + item.id.lowercased() }
       return ModuleCatalogEntry(
         id: known?.id ?? item.id, sourceName: known?.sourceName ?? detail.sourceName ?? item.name, scriptUrl: script,
         baseUrl: detail.baseUrl, streamType: stream.uppercased(), status: "active", type: "anime",
-        quality: detail.quality, nsfw: false, language: detail.language,
+        quality: detail.quality, nsfw: nsfw, language: detail.language,
         health: health == "working" ? "working" : "unchecked")
     }
     return entries.filter { $0.health == "working" } + entries.filter { $0.health != "working" }

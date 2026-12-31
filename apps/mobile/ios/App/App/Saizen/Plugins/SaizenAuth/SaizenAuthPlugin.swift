@@ -29,14 +29,7 @@ public class SaizenAuthPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @objc func authAnilist(_ call: CAPPluginCall) {
-    guard let raw = call.getString("url"), let url = URL(string: raw),
-          Self.isAllowedOAuthURL(url, hosts: ["anilist.co"]),
-          url.path == "/api/v2/oauth/authorize",
-          let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-          Set(items.map { $0.name }).count == items.count,
-          items.first(where: { $0.name == "response_type" })?.value == "token",
-          items.first(where: { $0.name == "redirect_uri" })?.value == "saizen://anilist/callback",
-          let state = items.first(where: { $0.name == "state" })?.value, !state.isEmpty
+    guard let raw = call.getString("url"), let url = URL(string: raw), AnilistCallback.isAuthorizeURL(url)
     else {
       call.reject("Couldn’t start AniList sign-in. Please try again.")
       return
@@ -47,7 +40,7 @@ public class SaizenAuthPlugin: CAPPlugin, CAPBridgedPlugin {
         case .failure(let error):
           call.reject(error.localizedDescription)
         case .success(let url):
-          guard let callback = AnilistCallback(url, expectedState: state) else {
+          guard let callback = AnilistCallback(url) else {
             call.reject("AniList sign-in wasn’t completed. Please try again.")
             return
           }
@@ -58,8 +51,7 @@ public class SaizenAuthPlugin: CAPPlugin, CAPBridgedPlugin {
           call.resolve([
             "ok": true,
             "expires_in": callback.expiresIn ?? "",
-            "token_type": "Bearer",
-            "state": state
+            "token_type": "Bearer"
           ])
         }
       }
