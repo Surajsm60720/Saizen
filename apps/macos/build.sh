@@ -10,6 +10,9 @@ if [[ -f ../web/.env.local ]]; then
     esac
   done < ../web/.env.local
 fi
+if [[ -f ../../packages/shared/changelog.json ]]; then
+  python3 -c 'import json; data = json.load(open("../../packages/shared/changelog.json"))["mac"]; open("Resources/Changelog.json", "w").write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")'
+fi
 xcodegen generate
 # Tests get their own sandbox. macOS ties a sandbox to the certificate that created it, and a test run
 # hangs on a permission prompt when the two differ.

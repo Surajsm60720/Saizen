@@ -1,0 +1,24 @@
+{
+  "mac": [
+    {
+      "version": "1.0.1",
+      "date": "2026-12-30",
+      "title": "Accounts and profiles",
+      "highlights": [
+        "Sign in to AniList in your browser.",
+        "Continue Watching includes episodes from your MyAnimeList and AniList lists.",
+        "Open a character’s voice actor and browse their other roles."
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-30",
+      "title": "Saizen for Mac",
+      "highlights": [
+        "Browse the seasonal schedule, search with filters and organize titles into collections.",
+        "Choose sources in Modules and use the player to change speed, subtitles and audio.",
+        "Connect AniList or MyAnimeList in Settings. Choose an iCloud Drive folder in Device sync to share watch progress with your iPhone."
+      ]
+    }
+  ]
+}
