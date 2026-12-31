@@ -119,7 +119,7 @@ struct Detail: View {
         .sheet(isPresented: $editing) {
             ListEntrySheet(library: library, anime: anime, entry: library.trackers.entry(anime) ?? ListEntry())
         }
-        .sheet(isPresented: $batch) { BatchSave(library: library, anime: anime, count: count ?? 1) }
+        .sheet(isPresented: $batch) { BatchSave(library: library, anime: anime, count: availableCount ?? 0) }
         .sheet(isPresented: Binding(get: { sourceEpisode != nil }, set: { if !$0 { sourceEpisode = nil } })) {
             if let sourceEpisode { SourcePicker(library: library, anime: anime, episode: sourceEpisode) }
         }
@@ -170,14 +170,20 @@ struct Detail: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Watch (⌘↩)")
                 .frame(minWidth: 200, maxWidth: 340)
-            Button { sourceEpisode = library.resumeEpisode(anime) ?? 1 } label: {
+            Button {
+                if let ep = library.resumeEpisode(anime), anime.isEpisodeAired(ep, fallbackCount: episodeInfo?.episodeCount) {
+                    sourceEpisode = ep
+                } else if anime.isEpisodeAired(1, fallbackCount: episodeInfo?.episodeCount) {
+                    sourceEpisode = 1
+                }
+            } label: {
                 Image(systemName: "list.bullet")
             }
             .buttonStyle(RoundIconButtonStyle())
-            .disabled(anime.episodeCount == 0)
+            .disabled(availableCount == 0)
             .help("Choose source")
             .accessibilityLabel("Choose source")
-            if let count, count > 0 {
+            if let availableCount, availableCount > 0 {
                 Button { batch = true } label: { Image(systemName: "arrow.down.circle") }
                     .buttonStyle(RoundIconButtonStyle())
                     .disabled(library.downloads.resolving)
@@ -257,16 +263,11 @@ struct Detail: View {
         let job = library.downloads.visible(incognito: library.incognito).first { $0.mediaId == anime.id && $0.episode == number }
         let watched = library.activeHistory.watched[anime.id]?.contains(number) == true ||
             (!library.incognito && (library.trackers.entry(anime)?.progress ?? 0) >= number)
-        let unreleased = availableCount.map { number > $0 } ?? false
+        let unreleased = !anime.isEpisodeAired(number, fallbackCount: episodeInfo?.episodeCount)
         var status: String?
         var tint: Color?
         if unreleased {
-            if let next = anime.nextAiringEpisode, next.episode == number {
-                let date = Date(timeIntervalSince1970: next.airingAt)
-                status = "Airs \(date.formatted(date: .abbreviated, time: .shortened))"
-            } else {
-                status = "Not aired yet"
-            }
+            status = anime.airDateLabel(for: number)
         } else if let job {
             status = job.status == "completed" ? "Saved" : "In queue"
         } else if progress?.episode == number, let progress {
@@ -282,35 +283,43 @@ struct Detail: View {
         let title = meta?.name ?? "Episode \(number)"
         return HStack(spacing: 4) {
             ListRow(title: title, subtitle: subtitle, subtitleTint: tint, showsSeparator: false) {
+                guard !unreleased else { return }
                 library.watch(anime, episode: number)
             } leading: {
                 Artwork(url: meta?.image ?? anime.bannerImage ?? anime.coverImage.large)
                     .frame(width: 128, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(alignment: .bottom) {
-                        if progress?.episode == number, let progress, progress.duration > 0 {
+                        if !unreleased, progress?.episode == number, let progress, progress.duration > 0 {
                             ProgressView(value: min(1, progress.position / progress.duration))
                                 .progressViewStyle(.linear).tint(appearance.accent).padding(.horizontal, 6).padding(.bottom, 4)
                         }
                     }
-                    .opacity(watched && status == "Watched" ? 0.6 : 1)
+                    .opacity((watched && status == "Watched") || unreleased ? 0.6 : 1)
             } trailing: {
-                Image(systemName: "play.fill").font(.ui(12)).foregroundStyle(Color.text3)
+                Image(systemName: unreleased ? "clock" : "play.fill").font(.ui(12)).foregroundStyle(Color.text3)
             }
-            .accessibilityLabel("Play episode \(number), \(title)")
+            .disabled(unreleased)
+            .accessibilityLabel(unreleased ? "Episode \(number), \(title)" : "Play episode \(number), \(title)")
             .accessibilityValue([meta?.runtime.map { "\($0) min" }, status].compactMap { $0 }.joined(separator: ", "))
             .help(meta?.overview ?? title)
-            Menu {
-                episodeMenu(number, job: job, watched: watched)
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 30, height: 34)
+            if !unreleased {
+                Menu {
+                    episodeMenu(number, job: job, watched: watched)
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 30, height: 34)
+                }
+                .menuStyle(.button).buttonStyle(PressFeedback())
+                .menuIndicator(.hidden).fixedSize()
+                .foregroundStyle(Color.text2)
+                .accessibilityLabel("Episode \(number) options")
             }
-            .menuStyle(.button).buttonStyle(PressFeedback())
-            .menuIndicator(.hidden).fixedSize()
-            .foregroundStyle(Color.text2)
-            .accessibilityLabel("Episode \(number) options")
         }
-        .contextMenu { episodeMenu(number, job: job, watched: watched) }
+        .contextMenu {
+            if !unreleased {
+                episodeMenu(number, job: job, watched: watched)
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.hairline).frame(height: 0.5).padding(.leading, 150)
         }

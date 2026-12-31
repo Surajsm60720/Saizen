@@ -53,8 +53,23 @@ struct Anime: Identifiable, Codable, Hashable {
     }
 
     var episodeCount: Int? {
+        if status == "NOT_YET_RELEASED" { return 0 }
         guard let upcoming = nextAiringEpisode else { return episodes }
         return max(0, min(episodes ?? upcoming.episode, upcoming.episode - 1))
+    }
+
+    func isEpisodeAired(_ number: Int, fallbackCount: Int? = nil) -> Bool {
+        guard number > 0 else { return false }
+        guard let aired = episodeCount ?? fallbackCount else { return true }
+        return number <= aired
+    }
+
+    func airDateLabel(for number: Int) -> String {
+        if let next = nextAiringEpisode, next.episode == number {
+            let date = Date(timeIntervalSince1970: next.airingAt)
+            return "Airs \(date.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return "Not aired yet"
     }
 
     func hasNext(after episode: Int) -> Bool {

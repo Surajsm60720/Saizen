@@ -188,7 +188,9 @@ final class Downloads {
 
     func save(_ anime: Anime, episodes: [Int], incognito: Bool, automatic: Bool = false) {
         guard !resolving else { return }
-        let wanted = episodes.filter { number in !jobs.contains { $0.mediaId == anime.id && $0.episode == number } }
+        let aired = episodes.filter { anime.isEpisodeAired($0) }
+        guard !aired.isEmpty else { return }
+        let wanted = aired.filter { number in !jobs.contains { $0.mediaId == anime.id && $0.episode == number } }
         guard !wanted.isEmpty else { error = "These episodes are already saved or queued."; return }
         resolving = true
         status = "Finding sources for \(wanted.count) episodes…"
@@ -216,6 +218,7 @@ final class Downloads {
     func cancelLookup() { task?.cancel(); status = "" }
 
     func enqueue(_ anime: Anime, episode: Int, source: StreamCandidate, incognito: Bool, automatic: Bool = false) throws {
+        guard anime.isEpisodeAired(episode) else { throw URLError(.cannotOpenFile) }
         guard source.isDirectVideo else { throw URLError(.badURL) }
         var payload: [String: Any] = [
             "mediaId": anime.id, "seriesTitle": anime.name, "episode": episode,

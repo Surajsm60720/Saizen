@@ -562,20 +562,18 @@ struct ModuleBrowser: View {
         case "ready":
             let base = height > 0 ? "Last check opened at \(height)p" : "Last check opened a video"
             return incomplete ? "\(base) (partial)" : base
-        case "timeout":
-            return "Last check timed out before a video opened"
-        case "no_match", "search_empty":
+        case "noMatch":
             return "Last check couldn’t match the title on this source"
-        case "no_episode", "episodes_empty":
+        case "missing":
             return "Last check found the show, but not the episode"
-        case "no_stream", "streams_empty":
+        case "empty":
             return "Last check returned no playable video link"
-        case "probe_failed", "bad_stream":
+        case "unavailable":
             return "Last check got a video link that failed to open"
-        case "script_error", "error":
-            return "Last check hit a script error — try updating this source"
+        case "error":
+            return "Last check failed to get a response — try again or update this source"
         default:
-            return "Last check failed (\(last!.replacingOccurrences(of: "_", with: " ")))"
+            return "Last check failed (\(last!))"
         }
     }
 

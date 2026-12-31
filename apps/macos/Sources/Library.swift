@@ -143,8 +143,14 @@ final class Library {
 
     func resumeEpisode(_ anime: Anime) -> Int? {
         let local = activeHistory.checkpoint(for: anime)?.episode
-        guard !incognito, let remote = trackers.nextEpisode(anime) else { return local }
-        return max(local ?? 0, remote)
+        let candidate: Int?
+        if !incognito, let remote = trackers.nextEpisode(anime) {
+            candidate = max(local ?? 0, remote)
+        } else {
+            candidate = local
+        }
+        guard let candidate, anime.isEpisodeAired(candidate) else { return nil }
+        return candidate
     }
     let modules = Modules()
     let adultModules = Modules(adult: true)
@@ -262,8 +268,9 @@ final class Library {
 
     func watch(_ anime: Anime, episode: Int? = nil, source: StreamCandidate? = nil) {
         guard !anime.isSourceMaterial && !anime.isRestricted else { return }
-        detail = anime
         let number = episode ?? resumeEpisode(anime) ?? 1
+        guard anime.isEpisodeAired(number) else { return }
+        detail = anime
         if source == nil, let job = downloads.saved(anime.id, number, incognito: incognito) {
             playSaved(job, anime: anime)
             return

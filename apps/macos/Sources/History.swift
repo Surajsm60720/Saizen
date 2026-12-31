@@ -63,6 +63,7 @@ final class History {
     }
 
     func markWatched(_ anime: Anime, episode: Int) {
+        guard anime.isEpisodeAired(episode) else { return }
         update(Checkpoint(anime: anime, episode: episode, position: 0, duration: 0), completed: true)
         sync()
     }

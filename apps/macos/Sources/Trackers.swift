@@ -157,8 +157,10 @@ final class Trackers {
     func nextEpisode(_ anime: Anime) -> Int? {
         let rows = [aniEntries[anime.id], anime.idMal.flatMap { malEntries[$0] }].compactMap { $0 }
         let active = rows.filter { $0.status == .current || $0.status == .repeating }
+        let limit = anime.episodeCount ?? anime.episodes
         guard let progress = active.map(\.progress).max(), progress >= 0, progress < 100_000,
-              anime.episodes.map({ progress < $0 }) ?? true else { return nil }
+              limit.map({ progress < $0 }) ?? true,
+              anime.isEpisodeAired(progress + 1) else { return nil }
         return progress + 1
     }
 

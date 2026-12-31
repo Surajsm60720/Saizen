@@ -16,13 +16,22 @@ struct BatchSave: View {
     @State private var info: EpisodeInfo?
     @FocusState private var focus: Int?
 
+    static func saveableCount(for anime: Anime, requestedCount: Int) -> Int {
+        let limit = anime.episodeCount.map { min(requestedCount, $0) } ?? requestedCount
+        return max(0, limit)
+    }
+
+    private var airedCount: Int { Self.saveableCount(for: anime, requestedCount: count) }
     private var taken: Set<Int> {
         Set(library.downloads.jobs.filter { $0.mediaId == anime.id }.map(\.episode))
     }
-    private var available: [Int] { (1...max(count, 1)).filter { !taken.contains($0) } }
+    private var available: [Int] {
+        guard airedCount > 0 else { return [] }
+        return (1...airedCount).filter { !taken.contains($0) }
+    }
     private var chosen: [Int] {
         switch mode {
-        case .choose: picked.filter { !taken.contains($0) }.sorted()
+        case .choose: picked.filter { $0 >= 1 && $0 <= airedCount && !taken.contains($0) }.sorted()
         case .range: available.filter { $0 >= min(from, to) && $0 <= max(from, to) }
         case .all: available
         }
@@ -34,7 +43,10 @@ struct BatchSave: View {
                 ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.large)
-            if available.isEmpty {
+            if airedCount == 0 {
+                EmptyState(symbol: "clock", title: "No aired episodes yet",
+                           message: "Check back after an episode airs.")
+            } else if available.isEmpty {
                 EmptyState(symbol: "checkmark.circle", title: "Everything is saved",
                            message: "Every episode is saved or in the queue.")
             } else {
@@ -43,16 +55,16 @@ struct BatchSave: View {
                 case .range:
                     GroupedSection(footer: "Saved and queued episodes are skipped.") {
                         GroupedRow(title: "From") {
-                            Stepper("Episode \(from)", value: $from, in: 1...count).monospacedDigit()
+                            Stepper("Episode \(from)", value: $from, in: 1...airedCount).monospacedDigit()
                         }
                         GroupedRow(title: "To") {
-                            Stepper("Episode \(to)", value: $to, in: 1...count).monospacedDigit()
+                            Stepper("Episode \(to)", value: $to, in: 1...airedCount).monospacedDigit()
                         }
                     }
                 case .all:
                     GroupedSection {
                         GroupedRow(title: "All episodes you haven’t saved",
-                                   detail: "\(available.count) of \(count) episodes. Saved and queued episodes are skipped.")
+                                   detail: "\(available.count) of \(airedCount) episodes. Saved and queued episodes are skipped.")
                     }
                 }
             }
@@ -75,7 +87,7 @@ struct BatchSave: View {
         }
         .frame(width: 520, height: 560)
         .task {
-            to = min(count, 12)
+            to = min(max(airedCount, 1), 12)
             if anime.id > 0 { info = await EpisodeInfo.load(anime.id) }
         }
     }
@@ -90,7 +102,7 @@ struct BatchSave: View {
             .buttonStyle(PressFeedback()).font(.ui(13, .medium)).foregroundStyle(appearance.accent)
             .padding(.horizontal, 16)
             GroupedSection {
-                ForEach(1...count, id: \.self) { number in
+                ForEach(1...airedCount, id: \.self) { number in
                     let unavailable = taken.contains(number)
                     let on = picked.contains(number)
                     Button {
@@ -140,11 +152,17 @@ struct SourcePicker: View {
 
     private var modules: Modules { library.modules }
     private var checking: Int { modules.installed.filter(\.enabled).count }
+    private var unreleased: Bool { !anime.isEpisodeAired(episode) }
 
     var body: some View {
         SheetScaffold(title: "Episode \(episode)", subtitle: anime.name) {
             header
-            if !modules.hasEnabled {
+            if unreleased {
+                GroupedSection {
+                    GroupedRow(title: "Episode \(episode) hasn’t aired yet", symbol: "clock",
+                               detail: anime.airDateLabel(for: episode))
+                }
+            } else if !modules.hasEnabled {
                 GroupedSection {
                     GroupedRow(title: "No sources are turned on", symbol: "exclamationmark.triangle",
                                detail: "Install or turn on a source to watch.")
@@ -170,13 +188,13 @@ struct SourcePicker: View {
             Button("Save", systemImage: "arrow.down.circle") { save() }
                 .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(selection == nil)
+                .disabled(selection == nil || unreleased)
                 .help("Save for offline (⌘S)")
             Button("Play", systemImage: "play.fill") {
-                if let selection { dismiss(); library.watch(anime, episode: episode, source: selection) }
+                if let selection, !unreleased { dismiss(); library.watch(anime, episode: episode, source: selection) }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(selection == nil)
+            .disabled(selection == nil || unreleased)
             .keyboardShortcut(.defaultAction)
         }
         .frame(width: 520, height: 560)
@@ -260,7 +278,7 @@ struct SourcePicker: View {
     }
 
     private func find() async {
-        guard modules.hasEnabled else { return }
+        guard !unreleased, modules.hasEnabled else { return }
         failed = false
         finished = false
         streams = []

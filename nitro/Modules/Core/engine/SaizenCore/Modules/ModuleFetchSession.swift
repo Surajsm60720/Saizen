@@ -71,6 +71,12 @@ public final class ModuleFetchSession: @unchecked Sendable {
     lock.lock(); allowedHosts.insert(host.lowercased()); lock.unlock()
   }
 
+  public func isHostAllowed(_ host: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return allowedHosts.contains(host.lowercased())
+  }
+
   public func invalidate() {
     lock.lock()
     didInvalidate = true
@@ -114,7 +120,7 @@ public final class ModuleFetchSession: @unchecked Sendable {
     defer { if let task = tracker.task { lock.withLock { running[ObjectIdentifier(task)] = nil } } }
     let (data, resp) = try await Self.connections.data(for: req, delegate: tracker)
     guard let http = resp as? HTTPURLResponse else { throw ModuleFetchError.badResponse }
-    if let final = http.url, let h = final.host?.lowercased() { allowHost(h) }
+    if let final = http.url { try? validateRedirectURL(final) }
     ingestCookies(from: http, for: http.url ?? url)
     return (data, http)
   }
@@ -186,28 +192,71 @@ public final class ModuleFetchSession: @unchecked Sendable {
     }
   }
 
+  private static func isDisallowedIPv4(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Bool {
+    if a == 0 || a == 10 || a == 127 { return true }
+    if a == 100 && (64...127).contains(b) { return true }
+    if a == 169 && b == 254 { return true }
+    if a == 172 && (16...31).contains(b) { return true }
+    if a == 192 && b == 168 { return true }
+    if a >= 224 { return true }
+    return false
+  }
+
   /// Blocks loopback, link-local, private RFC1918/ULA addresses, and OAuth/tracker hosts
   /// so untrusted source scripts cannot reach local services or user account origins.
   public static func isDisallowedHost(_ rawHost: String) -> Bool {
-    let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    let host = rawHost
+      .lowercased()
+      .trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+      .trimmingCharacters(in: CharacterSet(charactersIn: "."))
     if host.isEmpty { return true }
     if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
-    if host == "::1" || host == "0.0.0.0" || host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") {
-      return true
-    }
+
     let trackerHosts = ["anilist.co", "myanimelist.net"]
     for blocked in trackerHosts where host == blocked || host.hasSuffix("." + blocked) {
       return true
     }
-    let octets = host.split(separator: ".").compactMap { Int($0) }
-    if octets.count == 4 && octets.allSatisfy({ (0...255).contains($0) }) {
-      let a = octets[0], b = octets[1]
-      if a == 127 || a == 10 || a == 0 { return true }
-      if a == 169 && b == 254 { return true }
-      if a == 192 && b == 168 { return true }
-      if a == 172 && (16...31).contains(b) { return true }
+
+    var addr4 = in_addr()
+    if inet_pton(AF_INET, host, &addr4) == 1 {
+      let bytes = withUnsafeBytes(of: &addr4) { Array($0) }
+      return isDisallowedIPv4(bytes[0], bytes[1], bytes[2], bytes[3])
     }
+
+    let ipv6Host = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
+    var addr6 = in6_addr()
+    if inet_pton(AF_INET6, ipv6Host, &addr6) == 1 {
+      let bytes = withUnsafeBytes(of: &addr6) { Array($0) }
+      // Unspecified (::)
+      if bytes.allSatisfy({ $0 == 0 }) { return true }
+      // Loopback (::1, 0:0:0:0:0:0:0:1)
+      if bytes[0..<15].allSatisfy({ $0 == 0 }) && bytes[15] == 1 { return true }
+      // Unique local (fc00::/7)
+      if (bytes[0] & 0xfe) == 0xfc { return true }
+      // Link-local (fe80::/10)
+      if bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80 { return true }
+      // Multicast (ff00::/8)
+      if bytes[0] == 0xff { return true }
+      // IPv4-mapped IPv6 (::ffff:0:0/96)
+      if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xff && bytes[11] == 0xff {
+        return isDisallowedIPv4(bytes[12], bytes[13], bytes[14], bytes[15])
+      }
+      // IPv4-compatible IPv6 (::a.b.c.d)
+      if bytes[0..<12].allSatisfy({ $0 == 0 }) {
+        return isDisallowedIPv4(bytes[12], bytes[13], bytes[14], bytes[15])
+      }
+      return false
+    }
+
     return false
+  }
+
+  /// Validates a redirect target before adding its host to the session's allowlist.
+  public func validateRedirectURL(_ url: URL) throws {
+    guard let scheme = url.scheme?.lowercased(), scheme == "https" else { throw ModuleFetchError.nonHttps }
+    guard let host = url.host?.lowercased(), !host.isEmpty else { throw ModuleFetchError.nonHttps }
+    if Self.isDisallowedHost(host) || deniedHosts.contains(host) { throw ModuleFetchError.hostDenied(host) }
+    allowHost(host)
   }
 
   fileprivate func validateURL(_ url: URL) throws {
@@ -255,11 +304,8 @@ private final class RequestDelegate: NSObject, URLSessionTaskDelegate, @unchecke
     if let redirectURL = response.url ?? task.currentRequest?.url {
       owner.ingestCookies(from: response, for: redirectURL)
     }
-    if let host = url.host {
-      owner.allowHost(host)
-    }
     do {
-      try owner.validateURL(url)
+      try owner.validateRedirectURL(url)
       var next = request
       // URLSession copies the first request's headers. Its cookies stay with the site they were for.
       if !moduleSetCookie || url.host?.lowercased() != firstHost { next.setValue(nil, forHTTPHeaderField: "Cookie") }

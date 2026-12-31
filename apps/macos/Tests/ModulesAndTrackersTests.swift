@@ -6,10 +6,18 @@ final class ModulesAndTrackersTests: XCTestCase {
     func testModuleHealthReasonLabelsAreClear() {
         XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: nil, height: 0, incomplete: false), "Not used yet")
         XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "ready", height: 1080, incomplete: false), "Last check opened at 1080p")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "ready", height: 0, incomplete: false), "Last check opened a video")
         XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "ready", height: 720, incomplete: true), "Last check opened at 720p (partial)")
-        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "timeout", height: 0, incomplete: false), "Last check timed out before a video opened")
-        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "no_match", height: 0, incomplete: false), "Last check couldn’t match the title on this source")
-        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "script_error", height: 0, incomplete: false), "Last check hit a script error — try updating this source")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "noMatch", height: 0, incomplete: false), "Last check couldn’t match the title on this source")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "missing", height: 0, incomplete: true), "Last check found the show, but not the episode")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "empty", height: 0, incomplete: false), "Last check returned no playable video link")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "unavailable", height: 0, incomplete: false), "Last check got a video link that failed to open")
+        XCTAssertEqual(ModuleBrowser.healthReasonLabel(last: "error", height: 0, incomplete: false), "Last check failed to get a response — try again or update this source")
+
+        for realOutcome in ["ready", "noMatch", "missing", "empty", "unavailable", "error"] {
+            let label = ModuleBrowser.healthReasonLabel(last: realOutcome, height: 0, incomplete: false)
+            XCTAssertFalse(label.contains(realOutcome), "Outcome \(realOutcome) leaked raw key into label: \(label)")
+        }
     }
 
     func testTrackerConflictResolutionMergesConcurrentWebsiteEdits() {
