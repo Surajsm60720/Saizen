@@ -6,14 +6,14 @@ import {
   noteAniListProbeScheduled,
   shouldProbeAniList
 } from './status'
-import { isMalConnected } from '@/lib/auth/tokens'
+import { isAnilistConnected, isMalConnected } from '@/lib/auth/tokens'
 import {
   fetchViewerAnimeList as alViewerList,
   fetchViewerListEntry as alViewerEntry,
   peekViewerListCache,
   type ViewerListEntryResult
 } from '@/lib/anilist/viewer'
-import { fetchMalAnimeList, fetchMalListEntry } from './malList'
+import { fetchMalAnimeList, fetchMalListEntry, peekMalListCache } from './malList'
 import {
   fetchTrending as alTrending,
   fetchPopular as alPopular,
@@ -160,7 +160,9 @@ export async function fetchViewerAnimeList(
     return entries.filter((e) => allow.has(e.status))
   }
 
-  if (!isCatalogFallback() || shouldProbeAniList()) {
+  const [anilistOn, malOn] = await Promise.all([isAnilistConnected(), isMalConnected()])
+  const malOnly = malOn && !anilistOn
+  if (!malOnly && (!isCatalogFallback() || shouldProbeAniList())) {
     try {
       const list = await alViewerList(statusIn, opts)
       if (isCatalogFallback()) leaveCatalogFallback()
@@ -174,7 +176,7 @@ export async function fetchViewerAnimeList(
       } else {
         const stale = peekViewerListCache({ allowStale: true })
         if (stale?.length) return filter(stale)
-        if (!(await isMalConnected())) throw err
+        if (!malOn) throw err
         enterCatalogFallback(
           err instanceof Error ? err.message : 'AniList list unavailable'
         )
@@ -182,8 +184,14 @@ export async function fetchViewerAnimeList(
     }
   }
 
-  if (await isMalConnected()) {
-    return filter(await fetchMalAnimeList(opts))
+  if (malOn) {
+    try {
+      return filter(await fetchMalAnimeList(opts))
+    } catch (err) {
+      const saved = peekMalListCache()
+      if (saved?.length) return filter(saved)
+      if (malOnly) throw err
+    }
   }
 
   const stale = peekViewerListCache({ allowStale: true })

@@ -66,6 +66,18 @@ async function secureGet(key: string): Promise<string | null> {
   return null
 }
 
+const signOuts = new Map<string, number>()
+
+/** Goes up on each sign-out, so work started for the previous account can tell it is stale. */
+export function signOutCount(key: (typeof LEGACY_TOKEN_KEYS)[number]): number {
+  return signOuts.get(key) ?? 0
+}
+
+/** Native code can write a new token straight to Keychain. Drop the copy held here so it gets read. */
+export function forgetCachedToken(key: (typeof LEGACY_TOKEN_KEYS)[number]): void {
+  memory.delete(key)
+}
+
 async function secureSet(key: string, value: string): Promise<void> {
   memory.set(key, value)
   scrubLegacyMirror(key)
@@ -102,6 +114,7 @@ async function secureSet(key: string, value: string): Promise<void> {
 }
 
 async function secureDel(key: string): Promise<void> {
+  signOuts.set(key, (signOuts.get(key) ?? 0) + 1)
   memory.delete(key)
   scrubLegacyMirror(key)
   const native = await nativeBridge()
@@ -164,7 +177,8 @@ export async function clearMalToken(): Promise<void> {
 
 export async function isAnilistConnected(): Promise<boolean> {
   const t = await getAnilistToken()
-  return Boolean(t?.accessToken)
+  // AniList has no refresh token, so an expired session can't be used.
+  return Boolean(t?.accessToken && !(t.expiresAt && t.expiresAt <= Date.now()))
 }
 
 export async function isMalConnected(): Promise<boolean> {
