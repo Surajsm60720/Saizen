@@ -37,17 +37,9 @@ import {
   isAdultMedia,
   type EpisodeItem
 } from './episodes'
+import { castOf, crewOf, voiceActorsOf } from './people'
 import { getPlaybackController } from './playbackController'
 import { useIncognitoMode } from './hooks'
-
-export type TitlePerson = {
-  id: number
-  name: string
-  role?: string | null
-  detail?: string | null
-  image?: string | null
-  overlayImage?: string | null
-}
 
 export function useTitle(id: number) {
   const incognito = useIncognitoMode()
@@ -421,34 +413,9 @@ export function useTitle(id: number) {
     return listStoryRelations(media).map((r) => ({ ...r, isCurrent: false }))
   }, [media, franchise])
 
-  const characters = useMemo(() => {
-    if (!media) return [] as TitlePerson[]
-    return (media.characters?.edges ?? [])
-      .filter((e) => e?.node?.id)
-      .map((e) => {
-        const va = (e.voiceActors ?? []).find((v) => v?.id && v?.name?.full)
-        return {
-          id: e.node!.id,
-          name: e.node!.name?.full || 'Unknown',
-          role: e.role,
-          detail: va?.name?.full ? `CV: ${va.name.full}` : null,
-          image: e.node!.image?.large,
-          overlayImage: va?.image?.large ?? null
-        }
-      })
-  }, [media])
-
-  const staff = useMemo(() => {
-    if (!media) return [] as TitlePerson[]
-    return (media.staff?.edges ?? [])
-      .filter((e) => e?.node?.id)
-      .map((e) => ({
-        id: e.node!.id,
-        name: e.node!.name?.full || 'Unknown',
-        role: e.role,
-        image: e.node!.image?.large
-      }))
-  }, [media])
+  const characters = useMemo(() => castOf(media?.characters?.edges), [media])
+  const voiceActors = useMemo(() => voiceActorsOf(media?.characters?.edges), [media])
+  const staff = useMemo(() => crewOf(media?.staff?.edges), [media])
 
   const continueEpisode = media?.id ? continueEpisodeFor(media.id, episodes, listProgress) : null
 
@@ -482,6 +449,7 @@ export function useTitle(id: number) {
     related,
     sourceMaterials: media ? deriveSourceMaterials(media) : [],
     characters,
+    voiceActors,
     staff,
     detailTab,
     setDetailTab,

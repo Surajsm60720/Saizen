@@ -44,7 +44,6 @@ import {
   jikanFetchSeasonPopular,
   jikanFetchAllTimePopular,
   jikanFetchAnime,
-  jikanFetchMedia,
   jikanSearchAnime,
   jikanFetchGenres,
   jikanFetchGenrePopular,
@@ -95,11 +94,8 @@ export function fetchAnime(id: number) {
 }
 
 export function fetchMedia(id: number) {
-  return withCatalogFallbackNullable(
-    () => alMedia(id),
-    () => jikanFetchMedia(id),
-    'media'
-  )
+  // MAL's anime catalog has no record for an AniList manga id, so a failure stays a failure.
+  return alMedia(id)
 }
 
 export function searchAnime(term: string, page = 1, opts?: SearchAnimeOpts) {
@@ -118,20 +114,13 @@ export function fetchAniListGenres() {
   )
 }
 
+/** Negative ids come from the MAL fallback. The two catalogs share no person ids. */
 export function fetchCharacter(id: number) {
-  return withCatalogFallbackNullable(
-    () => alCharacter(id),
-    () => jikanFetchCharacter(id),
-    'character'
-  )
+  return id < 0 ? jikanFetchCharacter(-id) : alCharacter(id)
 }
 
 export function fetchStaff(id: number) {
-  return withCatalogFallbackNullable(
-    () => alStaff(id),
-    () => jikanFetchStaff(id),
-    'staff'
-  )
+  return id < 0 ? jikanFetchStaff(-id) : alStaff(id)
 }
 
 export function fetchMediaRelations(id: number) {

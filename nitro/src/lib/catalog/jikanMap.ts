@@ -209,7 +209,7 @@ async function mapRelations(
       // Keep anime + manga-like for source materials
       const nodeType =
         type === 'manga' ? 'MANGA' : type === 'novel' ? 'MANGA' : type === 'anime' ? 'ANIME' : type.toUpperCase()
-      const id = await canonicalMediaId(entry.mal_id)
+      const id = nodeType === 'ANIME' ? await canonicalMediaId(entry.mal_id) : malOnlyId(entry.mal_id)
       edges.push({
         relationType: rel,
         node: {
@@ -235,6 +235,35 @@ async function mapRelations(
   return edges
 }
 
+/**
+ * MAL numbers people, characters and manga separately from AniList. Their ids are
+ * negated so a fallback result is never looked up as an unrelated AniList record.
+ */
+const malOnlyId = (malId: number) => -malId
+
+type JikanVoice = {
+  person?: { mal_id?: number; name?: string; images?: JikanImages }
+  language?: string
+}
+
+function mapJikanVoices(rows: JikanVoice[] | undefined, limit?: number): NonNullable<AnimeCharacterEdge['voiceActors']> {
+  return (rows ?? [])
+    .filter((v) => v.person?.mal_id && (v.language || 'japanese').toLowerCase() === 'japanese')
+    .slice(0, limit)
+    .map((v) => ({
+      id: malOnlyId(v.person!.mal_id!),
+      name: { full: givenNameFirst(v.person!.name) },
+      image: { large: coverFromImages(v.person!.images).large },
+      languageV2: v.language ?? 'Japanese'
+    }))
+}
+
+/** MAL lists people as "Family, Given". */
+function givenNameFirst(name?: string): string | null {
+  const parts = name?.split(',').map((part) => part.trim())
+  return parts?.length === 2 ? `${parts[1]} ${parts[0]}`.trim() : name ?? null
+}
+
 export async function mapJikanCharacters(
   rows: Array<{
     character?: {
@@ -243,32 +272,21 @@ export async function mapJikanCharacters(
       images?: JikanImages
     }
     role?: string
-    voice_actors?: Array<{
-      person?: { mal_id?: number; name?: string; images?: JikanImages }
-      language?: string
-    }>
+    voice_actors?: JikanVoice[]
   }>
 ): Promise<AnimeCharacterEdge[]> {
   return rows.slice(0, 25).map((row) => {
     const c = row.character
-    const vas = (row.voice_actors ?? [])
-      .filter((v) => (v.language || '').toLowerCase() === 'japanese' || !v.language)
-      .slice(0, 2)
     return {
       role: (row.role || 'SUPPORTING').toUpperCase(),
       node: c?.mal_id
         ? {
-            id: c.mal_id,
-            name: { full: c.name ?? null },
+            id: malOnlyId(c.mal_id),
+            name: { full: givenNameFirst(c.name) },
             image: { large: coverFromImages(c.images).large }
           }
         : null,
-      voiceActors: vas.map((v) => ({
-        id: v.person?.mal_id ?? 0,
-        name: { full: v.person?.name ?? null },
-        image: { large: coverFromImages(v.person?.images).large },
-        languageV2: v.language ?? 'Japanese'
-      }))
+      voiceActors: mapJikanVoices(row.voice_actors, 2)
     }
   })
 }
@@ -280,11 +298,11 @@ export async function mapJikanStaff(
   }>
 ): Promise<AnimeStaffEdge[]> {
   return rows.slice(0, 25).map((row) => ({
-    role: row.positions?.[0] ?? null,
+    role: row.positions?.join(', ') || null,
     node: row.person?.mal_id
       ? {
-          id: row.person.mal_id,
-          name: { full: row.person.name ?? null },
+          id: malOnlyId(row.person.mal_id),
+          name: { full: givenNameFirst(row.person.name) },
           image: { large: coverFromImages(row.person.images).large }
         }
       : null
@@ -325,11 +343,13 @@ export function mapJikanCharacterDetail(c: {
     role?: string
     anime?: JikanAnime
   }>
+  voices?: JikanVoice[]
 }): AniCharacter {
+  const voiceActors = mapJikanVoices(c.voices)
   return {
-    id: c.mal_id,
+    id: malOnlyId(c.mal_id),
     name: {
-      full: c.name ?? null,
+      full: givenNameFirst(c.name),
       native: c.name_kanji ?? null,
       alternative: c.nicknames ?? null
     },
@@ -343,9 +363,10 @@ export function mapJikanCharacterDetail(c: {
     media: {
       edges: (c.anime ?? []).slice(0, 25).map((row) => ({
         characterRole: row.role ?? null,
+        voiceActors,
         node: row.anime
           ? {
-              id: row.anime.mal_id,
+              id: malOnlyId(row.anime.mal_id),
               type: 'ANIME',
               format: mapFormat(row.anime.type),
               status: mapStatus(row.anime.status),
@@ -386,9 +407,9 @@ export function mapJikanPersonDetail(p: {
 }): AniStaff {
   const birthday = p.birthday ? new Date(p.birthday) : null
   return {
-    id: p.mal_id,
+    id: malOnlyId(p.mal_id),
     name: {
-      full: p.name ?? null,
+      full: givenNameFirst(p.name),
       native: [p.family_name, p.given_name].filter(Boolean).join(' ') || null,
       alternative: p.alternate_names ?? null
     },
@@ -411,15 +432,15 @@ export function mapJikanPersonDetail(p: {
         role: v.role ?? null,
         node: v.character?.mal_id
           ? {
-              id: v.character.mal_id,
-              name: { full: v.character.name ?? null },
+              id: malOnlyId(v.character.mal_id),
+              name: { full: givenNameFirst(v.character.name) },
               image: { large: coverFromImages(v.character.images).large }
             }
           : null,
         media: v.anime
           ? [
               {
-                id: v.anime.mal_id,
+                id: malOnlyId(v.anime.mal_id),
                 type: 'ANIME',
                 format: mapFormat(v.anime.type),
                 seasonYear: v.anime.year ?? null,
@@ -440,7 +461,7 @@ export function mapJikanPersonDetail(p: {
         staffRole: row.position ?? null,
         node: row.anime
           ? {
-              id: row.anime.mal_id,
+              id: malOnlyId(row.anime.mal_id),
               type: 'ANIME',
               format: mapFormat(row.anime.type),
               status: mapStatus(row.anime.status),

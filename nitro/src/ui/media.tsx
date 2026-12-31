@@ -1,5 +1,5 @@
 import { ImageLoader } from 'nitro-ui-renderer/hybrids'
-import { Children, useState, type ReactNode } from 'react'
+import { Children, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   Image,
   ScrollView,
@@ -66,6 +66,29 @@ export function RemoteImage({
   )
 }
 
+/** A soft wash of an image's colors. The renderer has no blur, so this scales a tiny copy back up. */
+export function BlurredImage({ uri, layout }: {
+  uri: string
+  layout?: ComponentProps<typeof RemoteImage>['layout']
+}) {
+  const [soft, setSoft] = useState<{ uri: string; image: ComponentProps<typeof Image>['image'] } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void loaderFor(uri).loadImage()
+      .then((image) => image.resizeAsync(6, 9))
+      .then((image) => image.resizeAsync(24, 36))
+      .then((image) => image.resizeAsync(192, 288))
+      .then((image) => { if (!cancelled) setSoft({ uri, image }) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [uri])
+  return (
+    <View layout={{ ...layout, overflow: 'hidden' }}>
+      {soft?.uri === uri && <Image image={soft.image} resizeMode="cover" layout={{ width: '100%', height: '100%' }} />}
+    </View>
+  )
+}
+
 export function Rail({ children, height = 230 }: { children: ReactNode; height?: number }) {
   return (
     <ScrollView
@@ -112,7 +135,7 @@ export function PosterCard({
   width?: number | `${number}%`
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel={title} layout={{ width, flexShrink: 0 }}>
+    <Pressable onPress={onPress} accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')} layout={{ width, flexShrink: 0 }}>
       <View>
         <View>
           <RemoteImage uri={uri} recyclingKey={uri ?? undefined} layout={{ width: '100%', aspectRatio: 2 / 3 }} radius={12} />
@@ -145,12 +168,12 @@ export function PersonCard({
   onPress?: () => void
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel={name} layout={{ width: 92, flexShrink: 0 }}>
+    <Pressable onPress={onPress} accessibilityLabel={[name, subtitle].filter(Boolean).join(', ')} layout={{ width: 104, flexShrink: 0 }}>
       <View layout={{ alignItems: 'center' }}>
         <RemoteImage uri={uri} recyclingKey={uri ?? undefined} layout={{ width: 92, height: 92 }} radius={46} />
         <View layout={{ marginTop: 7, width: '100%' }}>
-          <Text variant="subhead" weight="medium" size={14} align="center" numberOfLines={1}>{name}</Text>
-          {subtitle !== undefined && <Text variant="caption" align="center" numberOfLines={1}>{subtitle}</Text>}
+          <Text variant="subhead" weight="medium" size={14} color="#ffffff" align="center" numberOfLines={2}>{name}</Text>
+          {subtitle !== undefined && <Text variant="caption" align="center" numberOfLines={2}>{subtitle}</Text>}
         </View>
       </View>
     </Pressable>
@@ -452,7 +475,7 @@ export function Facts({ items }: { items: Array<{ label: string; value: string }
             <Text variant="subhead" color={theme.text2}>{item.label}</Text>
           </View>
           <View layout={{ flex: 1 }}>
-            <Text variant="subhead">{item.value}</Text>
+            <Text variant="subhead" color={theme.text}>{item.value}</Text>
           </View>
         </View>
       ))}

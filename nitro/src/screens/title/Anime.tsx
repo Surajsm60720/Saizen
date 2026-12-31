@@ -3,14 +3,18 @@ import { displayTitle, formatSource, mainStudioName, stripHtml } from '@/lib/ani
 import { useTitle } from '@/lib/app/useTitle'
 import { getPlaybackController } from '@/lib/app/playbackController'
 import { usePlayback } from '@/lib/app/hooks'
+import { groupCredits } from '@/lib/app/people'
 import { openMedia, useNav, useParams } from '@/nav/routes'
+import { CreditRail, PeopleRail } from '../browse/profile'
 import {
-  Button, DetailHeader, EmptyState, Facts, IconButton, PersonCard, PosterCard, Prose, Rail, Row,
+  Button, DetailHeader, EmptyState, Facts, IconButton, Prose, Row,
   Screen, SectionHeader, SegmentedControl, SheetScreen, Spinner, Text, Thumbnail, ToggleRow, View,
   clipboardSet, toast,
 } from '@/ui'
 
 const tabs = { overview: 'Episodes', about: 'About', franchise: 'Relations' } as const
+
+const THEMES_SHOWN = 4
 
 export function Anime() {
   const { id } = useParams<'Anime'>()
@@ -19,6 +23,7 @@ export function Anime() {
   const { media, episodes, continueEpisode, downloadedEps, queuedEps } = title
   const [expanded, setExpanded] = useState(false)
   const [page, setPage] = useState(0)
+  const [allThemes, setAllThemes] = useState(false)
   const controller = getPlaybackController()
   if (!media) {
     return (
@@ -78,18 +83,21 @@ export function Anime() {
         <SectionHeader title="Information" />
         <Facts items={facts} />
         {title.themes.length > 0 && <SectionHeader title="Opening & Ending" />}
-        {title.themes.map(track => <Row key={track.id} title={track.title} subtitle={[track.kind, ...track.artists].join(' · ')}
+        {title.themes.slice(0, allThemes ? undefined : THEMES_SHOWN).map(track => <Row key={track.id} title={track.title} subtitle={[track.kind, ...track.artists].join(' · ')}
           symbol="music.note" onPress={() => { clipboardSet(track.title); toast('Copied song title') }} />)}
-        {title.characters.length > 0 && <>
-          <SectionHeader title="Characters" />
-          <Rail>{title.characters.map(person => <PersonCard key={person.id} name={person.name} uri={person.image}
-            subtitle={person.detail ?? person.role ?? undefined} />)}</Rail>
-        </>}
-        {title.staff.length > 0 && <>
-          <SectionHeader title="Staff" />
-          <Rail>{title.staff.map(person => <PersonCard key={person.id} name={person.name} uri={person.image}
-            subtitle={person.role ?? undefined} />)}</Rail>
-        </>}
+        {title.themes.length > THEMES_SHOWN && (
+          <View layout={{ marginHorizontal: 16, marginTop: 12 }}>
+            <Button title={allThemes ? 'Show fewer songs' : `Show all ${title.themes.length} songs`} variant="secondary"
+              onPress={() => setAllThemes(!allThemes)} />
+          </View>
+        )}
+        <CreditRail title="Source material" from={id}
+          credits={groupCredits(title.sourceMaterials.map(item => ({ media: item.media })))} />
+        <PeopleRail title="Characters" people={title.characters} kind="Character" from={id} />
+        <PeopleRail title="Voice actors" people={title.voiceActors} kind="Staff" from={id} />
+        <PeopleRail title="Staff" people={title.staff} kind="Staff" from={id} />
+        <CreditRail title="More like this" from={id}
+          credits={groupCredits((media.recommendations?.nodes ?? []).map(item => ({ media: item.mediaRecommendation })))} />
       </>}
       {title.detailTab === 'franchise' && <>
         <SectionHeader title="Watch order" />
@@ -98,7 +106,7 @@ export function Anime() {
         {title.related.map(item => <Row key={item.id} title={displayTitle(item.media)}
           subtitle={item.isCurrent ? 'This title' : item.relationType?.replaceAll('_', ' ').toLowerCase()}
           leading={<Thumbnail uri={item.media.coverImage?.large} />} chevron={!item.isCurrent}
-          onPress={item.isCurrent ? undefined : () => openMedia(nav, item.id)} />)}
+          onPress={item.isCurrent ? undefined : () => openMedia(nav, item.id, item.media.type, id)} />)}
       </>}
     </Screen>
   )

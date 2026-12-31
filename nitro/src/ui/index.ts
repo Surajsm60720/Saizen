@@ -36,6 +36,7 @@ export { Screen, type ScreenHandle } from './Screen'
 export { screenOptions, sheetOptions, type ScreenChrome } from './navigation'
 export { SheetAction, SheetFooter, SheetScreen } from './sheets'
 export {
+  BlurredImage,
   ChipRow,
   DetailHeader,
   EmptyState,

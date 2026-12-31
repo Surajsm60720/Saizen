@@ -148,10 +148,6 @@ export async function jikanFetchAnime(id: number): Promise<AnimeMedia | null> {
   }
 }
 
-export async function jikanFetchMedia(id: number): Promise<AnimeMedia | null> {
-  return jikanFetchAnime(id)
-}
-
 function malType(format?: MediaFormat | null): string | undefined {
   if (!format) return undefined
   if (format === 'TV_SHORT') return 'tv'

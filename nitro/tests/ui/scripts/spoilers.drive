@@ -1,0 +1,28 @@
+# Spoilers, aliases, partial birthday and a deep credit list
+launch
+tap Search
+waitfor "Title or keyword" 10
+type into:"Title or keyword" "One Piece"
+submit
+waitfor Results 15
+tap contains:"ONE PIECE, TV · 1999"
+waitfor Episodes 15
+tap About
+waitfor Characters 10
+swipe up
+swipe up
+wait 1
+tap contains:"Luffy Monkey"
+waitfor "Voice actor" 15
+assert "May 5"
+assert-absent contains:"Hito Hito"
+wait 2
+screenshot luffy
+swipe up
+waitfor "Show spoilers" 8
+tap "Show spoilers"
+waitfor "Hide spoilers" 5
+assert contains:"Hito Hito"
+screenshot luffy-spoilers
+back
+waitfor Characters 8

@@ -1,0 +1,57 @@
+launch
+tap Search
+waitfor "Title or keyword" 10
+type into:"Title or keyword" Frieren
+submit
+waitfor Results 15
+tap contains:Frieren
+waitfor Episodes 15
+tap About
+waitfor Characters 10
+swipe up
+swipe up
+wait 2
+screenshot about
+# Character, then the voice actor, then one of their other characters
+tap "Frieren, Main"
+waitfor "Voice actor" 15
+wait 2
+screenshot character
+tap contains:"Atsumi Tanezaki"
+waitfor "Voice roles" 15
+assert "Since 2008"
+wait 2
+screenshot voice-actor
+swipe up
+wait 1
+screenshot voice-actor-credits
+back
+waitfor "Voice actor" 8
+swipe up
+wait 1
+screenshot character-credits
+# A manga credit, its creator, and back to the character
+tap "Sousou no Frieren, Manga · Main"
+waitfor "Manga · 2020" 15
+assert Creators
+wait 4
+screenshot manga
+back
+waitfor "Appears in" 8
+back
+waitfor Characters 8
+assert "Voice actors"
+screenshot about-restored
+# Staff
+swipe up
+tap contains:"Keiichirou Saitou"
+waitfor Credits 15
+assert "Director, Animator"
+wait 2
+screenshot staff
+swipe up
+wait 1
+screenshot staff-credits
+back
+waitfor Characters 8
+assert Staff

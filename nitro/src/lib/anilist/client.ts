@@ -68,6 +68,7 @@ export interface AnimeFuzzyDate {
 
 export interface AnimeRelationNode {
   id: number
+  isAdult?: boolean | null
   type?: string | null
   format?: string | null
   status?: string | null
@@ -135,6 +136,8 @@ export interface AnimeStaffEdge {
 export interface AnimeRecommendation {
   mediaRecommendation?: {
     id: number
+    type?: string | null
+    isAdult?: boolean | null
     format?: string | null
     averageScore?: number | null
     seasonYear?: number | null
@@ -145,6 +148,9 @@ export interface AnimeRecommendation {
 
 export interface AnimeMedia {
   id: number
+  type?: string | null
+  chapters?: number | null
+  volumes?: number | null
   idMal?: number | null
   episodes?: number | null
   duration?: number | null
@@ -198,6 +204,9 @@ const MEDIA_FIELDS = `
 
 const DETAIL_FIELDS = `
   ${MEDIA_FIELDS}
+  type
+  chapters
+  volumes
   meanScore
   source
   trailer { id site thumbnail }
@@ -237,6 +246,8 @@ const DETAIL_FIELDS = `
     nodes {
       mediaRecommendation {
         id
+        type
+        isAdult
         format
         averageScore
         seasonYear
@@ -251,6 +262,7 @@ const DETAIL_FIELDS = `
       node {
         id
         type
+        isAdult
         format
         status
         averageScore
@@ -668,6 +680,7 @@ export function trailerWatchUrl(trailer?: AnimeTrailer | null): string | null {
 
 export interface CharacterMediaEdge {
   characterRole?: string | null
+  voiceActors?: AnimeCharacterEdge['voiceActors']
   node?: AnimeRelationNode | null
 }
 
@@ -765,7 +778,7 @@ export async function fetchCharacter(id: number): Promise<AniCharacter | null> {
         id
         name { full native alternative }
         image { large }
-        description(asHtml: true)
+        description(asHtml: false)
         gender
         age
         dateOfBirth { year month day }
@@ -774,8 +787,14 @@ export async function fetchCharacter(id: number): Promise<AniCharacter | null> {
         media(page: 1, perPage: 25, sort: [POPULARITY_DESC]) {
           edges {
             characterRole
+            voiceActors(language: JAPANESE, sort: [RELEVANCE]) {
+              id
+              name { full }
+              image { large }
+            }
             node {
               id
+              isAdult
               type
               format
               status
@@ -801,7 +820,7 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
         id
         name { full native alternative }
         image { large }
-        description(asHtml: true)
+        description(asHtml: false)
         primaryOccupations
         homeTown
         yearsActive
@@ -818,6 +837,7 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
             }
             media {
               id
+              isAdult
               type
               format
               seasonYear
@@ -831,6 +851,7 @@ export async function fetchStaff(id: number): Promise<AniStaff | null> {
             staffRole
             node {
               id
+              isAdult
               type
               format
               status

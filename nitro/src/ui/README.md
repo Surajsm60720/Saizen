@@ -209,6 +209,7 @@ function EditList({ navigation }) {
   <PosterCard title="Frieren" uri={url} width="100%" />
 </PosterGrid>
 <PersonCard name="Atsumi" subtitle="Voice" uri={face} />
+<BlurredImage uri={face} layout={{ width: '100%', height: 330 }} />
 <NoteCard title="New season" message="Winter titles are landing this week." />
 <EmptyState symbol="magnifyingglass" title="No results" message="Try another title." />
 <Skeleton height={180} />
