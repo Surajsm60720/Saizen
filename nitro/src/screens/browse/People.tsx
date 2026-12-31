@@ -6,7 +6,7 @@ import {
 import { useProfile } from '@/lib/app/useProfile'
 import { useNav, useParams } from '@/nav/routes'
 import { Button, EmptyState, Row, Screen, SectionHeader, Thumbnail, View } from '@/ui'
-import { About, CreditRail, PeopleRail, ProfileHeader, ProfileStatus, openCredit } from './profile'
+import { About, CreditRail, PeopleRail, ProfileHeader, ProfileStatus, useOpenCredit } from './profile'
 
 const CREDITS_SHOWN = 8
 
@@ -35,7 +35,7 @@ export function Character() {
 
 export function Staff() {
   const { id, from } = useParams<'Staff'>()
-  const nav = useNav()
+  const openCredit = useOpenCredit(from)
   const [all, setAll] = useState(false)
   const { data, failed, retry } = useProfile(id, fetchStaff)
   if (!data) return <ProfileStatus title="Staff" failed={failed} retry={retry} />
@@ -50,9 +50,9 @@ export function Staff() {
       {credits.length > 0 && <SectionHeader title="Credits" />}
       {credits.slice(0, all ? undefined : CREDITS_SHOWN).map(({ media, roles }, index) => (
         <Row key={media.id} title={displayTitle(media)}
-          subtitle={[roles.join(', '), [formatSource(media.type), media.seasonYear].filter(Boolean).join(' · ')].filter(Boolean).join('\n')}
+          subtitle={[[formatSource(media.type), media.seasonYear].filter(Boolean).join(' · '), roles.join(', ')].filter(Boolean).join('\n')}
           subtitleLines={3} leading={<Thumbnail uri={media.coverImage?.large} />} first={index === 0} separatorInset={76}
-          chevron onPress={() => void openCredit(nav, media, from)} />
+          chevron onPress={() => void openCredit(media)} />
       ))}
       {credits.length > CREDITS_SHOWN && (
         <View layout={{ marginHorizontal: 16, marginTop: 12 }}>

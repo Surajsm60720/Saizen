@@ -319,6 +319,7 @@ export async function mapJikanRecommendations(
     out.push({
       mediaRecommendation: {
         id: media.id,
+        isAdult: media.isAdult,
         format: media.format,
         averageScore: media.averageScore,
         seasonYear: media.seasonYear,

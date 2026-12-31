@@ -1,13 +1,13 @@
 import { displayTitle, fetchMedia, formatSource } from '@/lib/anilist'
 import { crewOf, formatPartialDate, groupCredits } from '@/lib/app/people'
 import { useProfile } from '@/lib/app/useProfile'
-import { useNav, useParams } from '@/nav/routes'
+import { useParams } from '@/nav/routes'
 import { EmptyState, Row, Screen, SectionHeader, Thumbnail, View } from '@/ui'
-import { About, CreditRail, PeopleRail, ProfileHeader, ProfileStatus, openCredit } from './profile'
+import { About, CreditRail, PeopleRail, ProfileHeader, ProfileStatus, useOpenCredit } from './profile'
 
 export function Manga() {
   const { id, from } = useParams<'Manga'>()
-  const nav = useNav()
+  const openCredit = useOpenCredit(from)
   const { data: media, failed, retry } = useProfile(id, fetchMedia)
   if (!media) return <ProfileStatus title="Manga" failed={failed} retry={retry} />
   if (media.isAdult) {
@@ -39,7 +39,7 @@ export function Manga() {
       {adaptations.map(({ media: anime }, index) => (
         <Row key={anime.id} title={displayTitle(anime)} subtitle={[anime.format, anime.seasonYear].filter(Boolean).join(' · ')}
           leading={<Thumbnail uri={anime.coverImage?.large} />} first={index === 0} separatorInset={76} chevron
-          onPress={() => void openCredit(nav, anime, from)} />
+          onPress={() => void openCredit(anime)} />
       ))}
       <PeopleRail title="Creators" people={crewOf(media.staff?.edges)} kind="Staff" from={from} />
       <CreditRail title="Related titles" credits={related} from={from ?? id} />

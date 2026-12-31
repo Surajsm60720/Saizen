@@ -30,6 +30,15 @@ describe('biography', () => {
     const html = "<p>One<br />\nTwo &amp; three <span class='markdown_spoiler'><span>Secret</span></span></p>\n<p>Next</p>"
     expect(parseBiography(html).text).toBe('One\nTwo & three [spoiler]\n\nNext')
   })
+  test('a tilde in speech is not a spoiler', () => {
+    const bio = parseBiography('She says "Nya~!" when happy. Yay~!! She loves fish.\n\nTwo sisters. ~!One is evil!~')
+    expect(bio.text).toBe('She says "Nya~!" when happy. Yay~!! She loves fish.\n\nTwo sisters. [spoiler]')
+  })
+  test('reads links with stray whitespace and drops leftover markup', () => {
+    expect(parseBiography('[Site](https://a.b) | [YouTube]( https://www.youtube.com/@hanazawa_kana/)\nText').text).toBe('Text')
+    expect(parseBiography('[Profile (Racoon Dog)](https://www.raccoon-dog.co.jp/x\n)\n\nText').text).toBe('Text')
+    expect(parseBiography('# Early life\n> Quote\n***\n~~~Centered~~~').text).toBe('Early life\nQuote\n\nCentered')
+  })
   test('drops link-only rows and leaves headings and lists readable', () => {
     const bio = parseBiography('__Height:__ 157 cm\n\n[Twitter](https://x.com/a) | [Profile (Haikyo)](https://h.jp/p?ID=1)\n\nAn actor.\n\n**Other roles:**\n- Gretel - Mary Skelter')
     expect(bio.facts).toEqual([{ label: 'Height', value: '157 cm' }])

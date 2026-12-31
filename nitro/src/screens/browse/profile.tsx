@@ -1,19 +1,28 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { displayTitle, formatSource, type AnimeRelationNode } from '@/lib/anilist'
 import { mergeFacts, parseBiography, portrait, type Credit, type Fact, type PersonLink } from '@/lib/app/people'
 import { malToAnilistId } from '@/lib/catalog/idMap'
-import { openMedia, useNav, type Nav } from '@/nav/routes'
+import { openMedia, useNav } from '@/nav/routes'
 import {
   BlurredImage, Button, EmptyState, Facts, Icon, PersonCard, PosterCard, Pressable, Prose, Rail, RemoteImage, Screen,
   SectionHeader, Spinner, Text, View, palette, toast, useTheme,
 } from '@/ui'
 
-/** Opens a credit. MAL fallback credits have negative ids that need an AniList match first. */
-export async function openCredit(nav: Nav, media: AnimeRelationNode, from?: number) {
-  if (media.id > 0) return openMedia(nav, media.id, media.type, from)
-  const id = media.type === 'ANIME' ? await malToAnilistId(-media.id) : null
-  if (id) openMedia(nav, id, 'ANIME')
-  else toast('This title isn’t available right now')
+/** Opens credits. MAL fallback credits have negative ids that need an AniList match first. */
+export function useOpenCredit(from?: number) {
+  const nav = useNav()
+  const matching = useRef(false)
+  return async (media: AnimeRelationNode) => {
+    if (media.id > 0) return openMedia(nav, media.id, media.type, from)
+    if (matching.current) return
+    matching.current = true
+    toast('Finding this title…')
+    const id = media.type === 'ANIME' ? await malToAnilistId(-media.id) : null
+    matching.current = false
+    if (!nav.isFocused()) return
+    if (id) openMedia(nav, id, 'ANIME')
+    else toast('This title isn’t available right now')
+  }
 }
 
 export function ProfileStatus({ title, failed, retry }: { title: string; failed: boolean; retry: () => void }) {
@@ -118,7 +127,7 @@ export function PeopleRail({ title, people, kind, from }: {
 }
 
 export function CreditRail({ title, credits, from }: { title: string; credits: Credit[]; from?: number }) {
-  const nav = useNav()
+  const openCredit = useOpenCredit(from)
   if (credits.length === 0) return null
   return (
     <>
@@ -126,7 +135,7 @@ export function CreditRail({ title, credits, from }: { title: string; credits: C
       <Rail>{credits.map(({ media, roles }) => (
         <PosterCard key={media.id} title={displayTitle(media)} uri={media.coverImage?.large}
           subtitle={[formatSource(media.type), roles.join(', ') || media.seasonYear].filter(Boolean).join(' · ')}
-          onPress={() => void openCredit(nav, media, from)} />
+          onPress={() => void openCredit(media)} />
       ))}</Rail>
     </>
   )

@@ -66,7 +66,9 @@ function plain(text: string): string {
 }
 
 const HIDDEN = '[spoiler]'
-const LINK = /\[([^\]\n]*)\]\((?:https?:\/\/|\/)[^\s)]*\)/g
+const OPEN = '\u0001'
+const CLOSE = '\u0002'
+const LINK = /\[([^\]\n]*)\]\(\s*(?:https?:\/\/|\/)[^\s)]*\s*\)/g
 
 /**
  * Turns AniList markdown, HTML or MAL plain text into readable text. Leading
@@ -81,16 +83,25 @@ export function parseBiography(raw: string | null | undefined, reveal = false): 
       .replace(/<\/p>\s*/gi, '\n\n')
       .replace(/<li>/gi, '- ')
       .replace(/<\/?[a-z][^>]*>/gi, '')
-  ).replace(/\b(?:img\d*%?|youtube|webm)\([^)]*\)/gi, '')
+  )
+    .replace(/\b(?:img\d*%?|youtube|webm)\([^)]*\)/gi, '')
+    .replace(/~~~/g, '')
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gm, '')
+    .replace(/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, '')
+    .replace(LINK, (link) => link.replace(/\s*\n\s*/g, ''))
 
   let hasSpoilers = false
   // Give every line of a spoiler its own markers so lines can be read one at a time.
+  const hide = (body: string) => {
+    const text = body.replaceAll(OPEN, '').replaceAll(CLOSE, '')
+    if (!text.trim()) return ''
+    hasSpoilers = true
+    return text.split('\n').map((line) => (line.trim() ? OPEN + line.trim() + CLOSE : '')).join('\n')
+  }
   const lines = source
-    .replace(/~!([\s\S]*?)(?:!~|$)/g, (_, body: string) => {
-      if (!body.trim()) return ''
-      hasSpoilers = true
-      return body.split('\n').map((line) => (line.trim() ? `~!${line.trim()}!~` : '')).join('\n')
-    })
+    .replace(/~!((?:(?!~!)[\s\S])*?)!~/g, (_, body: string) => hide(body))
+    // Hide the rest after an opening marker nobody closed. "Nya~!" is speech, not a marker.
+    .replace(/(?<![\p{L}\p{N}])~!(?=[\p{L}\p{N}_*[])([\s\S]*)$/u, (_, body: string) => hide(body))
     .split('\n')
 
   const facts: Fact[] = []
@@ -99,8 +110,8 @@ export function parseBiography(raw: string | null | undefined, reveal = false): 
     // A row of profile links has nothing to read once the links are gone.
     if (line.match(LINK) && !line.replace(LINK, '').replace(/[\s|·•,/-]/g, '')) continue
     const visible = reveal
-      ? line.replace(/~!|!~/g, '')
-      : /^\s*~!((?!!~).)*!~\s*$/.test(line) ? null : line.replace(/~!.*?!~/g, HIDDEN)
+      ? line.replaceAll(OPEN, '').replaceAll(CLOSE, '')
+      : /^\s*\u0001[^\u0002]*\u0002\s*$/.test(line) ? null : line.replace(/\u0001[^\u0002]*\u0002/g, HIDDEN)
     if (visible === null) continue
     const text = visible.replace(LINK, '$1').trim()
     const fact = /^(__|\*\*)([^:\n]{1,40}?)(?::\1|\1\s*:)\s*(.+)$/.exec(text)
