@@ -150,7 +150,7 @@ struct SourceMaterial: View {
                     Artwork(url: anime.coverImage.extraLarge ?? anime.coverImage.large)
                         .frame(width: 155, height: 225).clipShape(RoundedRectangle(cornerRadius: 14))
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(anime.name).font(.heading(26))
+                        Text(anime.name).font(.heading(30)).fixedSize(horizontal: false, vertical: true)
                         Text([anime.format, material?.chapters.map { "\($0) chapters" },
                               material?.volumes.map { "\($0) volumes" }].compactMap { $0 }.joined(separator: " · "))
                             .foregroundStyle(.secondary)
@@ -158,7 +158,7 @@ struct SourceMaterial: View {
                     }
                 }
                 if let material {
-                    Text("Creators").font(.heading(20))
+                    Text("Creators").font(.sectionTitle)
                     ForEach(material.staff.edges, id: \.node.id) { credit in
                         Button { library.openPerson(credit.node) } label: {
                             Label("\(credit.node.name.full) · \(credit.role)", systemImage: "person")
@@ -166,7 +166,7 @@ struct SourceMaterial: View {
                     }
                     let related = material.relations.edges.compactMap(\.node).filter { !$0.isRestricted }
                     if !related.isEmpty {
-                        Text("Related titles").font(.heading(20))
+                        Text("Related titles").font(.sectionTitle)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 142))]) {
                             ForEach(related) { title in
                                 Poster(anime: title) { library.open(title) }
@@ -179,7 +179,7 @@ struct SourceMaterial: View {
             }
             .padding(32).frame(maxWidth: 900, alignment: .leading)
         }
-        .padding(.top, 80).background(Color.cinema)
+        .padding(.top, 80).frame(maxWidth: .infinity, alignment: .top).background(Color.cinema)
         .task(id: reload) {
             let query = """
             query($id:Int) { Media(id:$id,type:MANGA,isAdult:false) {

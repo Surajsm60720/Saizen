@@ -67,6 +67,20 @@ struct Anime: Identifiable, Codable, Hashable {
             .compactMap { $0 }.joined(separator: "  ·  ")
     }
 
+    /// Format and year, as in "TV · 2023".
+    var shortMetadata: String {
+        [format.map(Anime.formatLabel), seasonYear.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func formatLabel(_ format: String) -> String {
+        switch format {
+        case "TV", "OVA", "ONA": format
+        case "TV_SHORT": "TV short"
+        case "NOVEL": "Light novel"
+        default: format.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
     var synopsis: String {
         (description ?? "")
             .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)

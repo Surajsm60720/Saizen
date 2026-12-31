@@ -13,7 +13,7 @@ struct SaizenApp: App {
             }
             exit(SaizenKeychain.set(value, account: Authorization.credentialAccount) ? EXIT_SUCCESS : EXIT_FAILURE)
         }
-        for font in ["Quando-Regular", "Puritan-Regular", "Puritan-Bold"] {
+        for font in ["Quando-Regular"] {
             if let url = Bundle.main.url(forResource: font, withExtension: "ttf") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
@@ -48,12 +48,7 @@ struct SaizenApp: App {
     }
 }
 
-extension Color {
-    static let gold = Color(red: 232/255, green: 196/255, blue: 120/255)
-    static let cinema = Color(white: 0.035)
-}
-
 extension Font {
-    static func heading(_ size: CGFloat) -> Font { .custom("Quando", size: size) }
-    static func bodyText(_ size: CGFloat) -> Font { .custom("Puritan", size: size) }
+    /// Legacy body size mapped onto the system font. Prefer `Font.ui` in new code.
+    static func bodyText(_ size: CGFloat) -> Font { .system(size: (size * 0.86).rounded()) }
 }

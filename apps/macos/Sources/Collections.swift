@@ -59,9 +59,15 @@ struct CollectionMenu: View {
             }
             Button("New collection") { name = ""; adding = true }
         } label: {
-            Label("Collections", systemImage: "rectangle.stack")
+            Image(systemName: collections.lists.contains { $0.items.contains { $0.id == anime.id } }
+                  ? "rectangle.stack.fill" : "rectangle.stack")
         }
+        .menuStyle(.button)
+        .buttonStyle(RoundIconButtonStyle())
+        .menuIndicator(.hidden)
         .fixedSize()
+        .help("Collections")
+        .accessibilityLabel("Collections")
         .alert("New collection", isPresented: $adding) {
             TextField("Name", text: $name)
             Button("Create") { collections.create(name, anime: anime) }

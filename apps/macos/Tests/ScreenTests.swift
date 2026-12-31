@@ -10,6 +10,91 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(Biography("~!Unclosed").parts.first?.spoiler, true)
     }
 
+    func testBiographyFactsAndLinks() {
+        let raw = """
+        __Height:__ 157 cm
+        **Age:** ~!1000+!~
+
+        [Twitter](https://twitter.com/example) | [Profile (Agency)](https://agency.example.jp/p?id=1)
+
+        Frieren is [Fern](https://anilist.co/character/183965)'s master in _Sousou no Frieren_ ([source](https://example.org/a)).
+
+        **Non-anime roles:**
+        - Femirins - Game (VG)
+        * Second - Game (VG)
+        """
+        let bio = Biography(raw)
+        XCTAssertEqual(bio.facts, [.init(label: "Height", value: "157 cm"), .init(label: "Age", value: "1000+", spoiler: true)])
+        XCTAssertEqual(bio.links.map(\.title), ["Twitter", "Profile (Agency)"])
+        XCTAssertEqual(bio.links.first?.url.host, "twitter.com")
+        XCTAssertEqual(bio.parts.map(\.text), ["""
+        Frieren is Fern's master in Sousou no Frieren (source).
+
+        Non-anime roles:
+        • Femirins - Game (VG)
+        • Second - Game (VG)
+        """])
+        XCTAssertFalse(bio.parts.contains { $0.text.contains("|") || $0.text.contains("__") || $0.text.contains("](") })
+    }
+
+    func testPartialBirthdays() {
+        let locale = Locale(identifier: "en_US")
+        XCTAssertEqual(PartialDate(year: 1990, month: 9, day: 27).label(locale: locale), "Sep 27, 1990")
+        XCTAssertEqual(PartialDate(year: nil, month: 9, day: 27).label(locale: locale), "Sep 27")
+        XCTAssertEqual(PartialDate(year: 1990, month: 9, day: nil).label(locale: locale), "September 1990")
+        XCTAssertEqual(PartialDate(year: nil, month: 2, day: nil).label(locale: locale), "February")
+        XCTAssertEqual(PartialDate(year: 1990, month: nil, day: nil).label(locale: locale), "1990")
+        XCTAssertEqual(PartialDate(year: 1990, month: nil, day: 12).label(locale: locale), "1990")
+        XCTAssertEqual(PartialDate(year: nil, month: 2, day: 29).label(locale: locale), "Feb 29")
+        XCTAssertEqual(PartialDate(year: nil, month: 2, day: 31).label(locale: locale), "February")
+        XCTAssertNil(PartialDate(year: nil, month: nil, day: 12).label(locale: locale))
+        XCTAssertNil(PartialDate(year: nil, month: 13, day: 1).label(locale: locale))
+    }
+
+    func testProfileFacts() throws {
+        let staff = try JSONDecoder().decode(PersonProfile.Profile.self, from: Data("""
+        {"description":"__Height:__ 157 cm\\n__Hometown:__ Duplicate","favourites":1200,"age":36,"gender":"Female",
+         "bloodType":"A","homeTown":"Oita Prefecture, Japan","yearsActive":[2008],"primaryOccupations":["Voice Actor","Vocalist"],
+         "dateOfBirth":{"year":1990,"month":9,"day":27},"dateOfDeath":{"year":null,"month":null,"day":null},
+         "staffMedia":{"pageInfo":{"hasNextPage":true,"total":140},"edges":[
+           {"staffRole":"Theme Song Performance (OP)","node":{"id":1,"title":{"romaji":"A"},"coverImage":{},"genres":[],"synonyms":[],"format":"TV"}},
+           {"staffRole":"Theme Song Performance (ED)","node":{"id":1,"title":{"romaji":"A"},"coverImage":{},"genres":[],"synonyms":[],"format":"TV"}},
+           {"staffRole":"Original Story","node":{"id":2,"title":{"romaji":"B"},"coverImage":{},"genres":[],"synonyms":[],"format":"MANGA"}}]}}
+        """.utf8))
+        let bio = Biography(staff.description)
+        let facts = staff.facts(character: false, biography: bio)
+        XCTAssertEqual(facts.map(\.label), ["Occupation", "Gender", "Age", "Birthday", "Years active", "Hometown", "Blood type", "Height", "Favourites"])
+        XCTAssertEqual(facts.first?.value, "Voice Actor, Vocalist")
+        XCTAssertEqual(facts.first { $0.label == "Years active" }?.value, "2008–present")
+        XCTAssertEqual(facts.first { $0.label == "Hometown" }?.value, "Oita Prefecture, Japan")
+        XCTAssertFalse(facts.contains { $0.label == "Died" })
+        XCTAssertEqual(staff.credits.map(\.id), [1, 2])
+        XCTAssertEqual(staff.credits.first?.roles.count, 2)
+        XCTAssertEqual(staff.credits.last?.subtitle, "Manga · Original Story")
+        XCTAssertTrue(staff.hasMore)
+        XCTAssertEqual(staff.creditsTotal, 140)
+
+        let character = try JSONDecoder().decode(PersonProfile.Profile.self, from: Data("""
+        {"description":null,"favourites":0,"age":"1000+","gender":"Female","bloodType":null,
+         "name":{"alternative":["Frieren the Slayer",""]},"dateOfBirth":{"year":null,"month":null,"day":null}}
+        """.utf8))
+        XCTAssertEqual(character.facts(character: true, biography: Biography(nil)).map(\.value), ["Female", "1000+", "Frieren the Slayer"])
+
+        XCTAssertEqual(PersonProfile.Profile.yearsActive([2001, 2015]), "2001–2015")
+        XCTAssertEqual(PersonProfile.Profile.yearsActive([1980], ended: 2019), "1980–2019")
+        XCTAssertNil(PersonProfile.Profile.yearsActive([]))
+        XCTAssertEqual(PersonProfile.Profile.roleLabel("MAIN"), "Main")
+        XCTAssertEqual(PersonProfile.Profile.roleLabel("Director"), "Director")
+    }
+
+    func testProfileIdentityIncludesKind() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(Person.self, from: Data(json.utf8)) }
+        var character = try decode(#"{"id":5,"name":{"full":"A"}}"#)
+        character.character = true
+        let staff = try decode(#"{"id":5,"name":{"full":"A"}}"#)
+        XCTAssertNotEqual(PersonProfile.Key(character), PersonProfile.Key(staff))
+    }
+
     @MainActor
     func testMALContinueWatching() throws {
         let rows = try JSONDecoder().decode([Trackers.MAL.Row].self, from: Data("""
@@ -46,7 +131,7 @@ final class ScreenTests: XCTestCase {
         window.contentView = view
         var rendered = Set<Data>()
         func capture(_ name: String, size: NSSize) async throws {
-            try await Task.sleep(for: .milliseconds(200))
+            try await Task.sleep(for: .milliseconds(500))
             view.layoutSubtreeIfNeeded()
             XCTAssertEqual(view.bounds.size, size, name)
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -54,35 +139,71 @@ final class ScreenTests: XCTestCase {
             let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             XCTAssertTrue(rendered.insert(data).inserted, "Repeated image for \(name)")
             let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
-            attachment.name = "\(name)-\(Int(size.width)).png"
+            attachment.name = "\(name)-\(Int(size.width))x\(Int(size.height)).png"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        for size in [NSSize(width: 720, height: 540), NSSize(width: 1180, height: 800)] {
+        for size in [NSSize(width: 720, height: 540), NSSize(width: 1180, height: 800), NSSize(width: 1180, height: 2000)] {
             window.setContentSize(size)
             library.navigate(.settings)
             for pane in [Preferences.Pane.appearance, .sync, .playback] {
                 library.preferencesPane = pane
                 try await capture(pane.rawValue, size: size)
             }
-            for section in [Section.home, .search, .downloads] {
+            for section in [Section.home, .search, .schedule, .modules, .downloads] {
                 library.navigate(section)
                 try await capture(section.rawValue, size: size)
             }
             if ProcessInfo.processInfo.environment["SAIZEN_LIVE_CHECKS"] == "1" {
+                library.navigate(.schedule)
+                try await Task.sleep(for: .seconds(5))
+                try await capture("Schedule live", size: size)
+                library.trending = try await Catalog.fetch(.trending)
+                library.navigate(.home)
+                try await Task.sleep(for: .seconds(3))
+                try await capture("Home live", size: size)
+                let frieren = try await Catalog.byID(154587)
+                library.open(frieren)
+                try await Task.sleep(for: .seconds(4))
+                try await capture("Detail episodes", size: size)
+                for (index, tab) in ["Detail about", "Detail relations"].enumerated() {
+                    let picker = try XCTUnwrap(findTabPicker(in: view))
+                    picker.selectedSegment = index + 1
+                    picker.sendAction(picker.action, to: picker.target)
+                    try await Task.sleep(for: .seconds(3))
+                    try await capture(tab, size: size)
+                }
                 let info = try await TitleInfo.load(154587)
-                let character = try XCTUnwrap(info.people("Characters").first)
-                let actor = try XCTUnwrap(info.people("Voice actors").first)
+                let character = try XCTUnwrap(info.people("Characters").first { $0.id == 176754 })
+                let actor = try XCTUnwrap(character.voices.first)
+                XCTAssertEqual(actor.id, 112215)
+                let director = try XCTUnwrap(info.people("Staff").first { $0.role.localizedCaseInsensitiveContains("Director") })
                 library.openPerson(character)
-                try await Task.sleep(for: .seconds(2))
+                try await Task.sleep(for: .seconds(4))
                 try await capture("Character", size: size)
                 library.openPerson(actor)
-                try await Task.sleep(for: .seconds(2))
+                try await Task.sleep(for: .seconds(4))
                 try await capture("Voice actor", size: size)
                 library.back()
                 XCTAssertEqual(library.person?.id, character.id)
+                library.back()
+                library.openPerson(director)
+                try await Task.sleep(for: .seconds(4))
+                try await capture("Staff", size: size)
+                library.back()
+                XCTAssertNil(library.person)
+                XCTAssertEqual(library.detail?.id, 154587)
             }
         }
+    }
+
+    /// The title detail's Episodes, About and Relations control, found in the AppKit view tree.
+    @MainActor
+    private func findTabPicker(in view: NSView) -> NSSegmentedControl? {
+        if let control = view as? NSSegmentedControl, control.segmentCount == 3,
+           control.label(forSegment: 1) == "About" { return control }
+        for child in view.subviews { if let found = findTabPicker(in: child) { return found } }
+        return nil
     }
 
     @MainActor

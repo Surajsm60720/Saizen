@@ -78,7 +78,7 @@ struct RootView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: library.downloads.notice)
-        .font(.bodyText(16))
+        .font(.ui(14))
         .foregroundStyle(.white)
         .alert("Choose a module to watch", isPresented: Binding(
             get: { library.modules.needsSource }, set: { library.modules.needsSource = $0 }
@@ -122,7 +122,7 @@ struct RootView: View {
                 .keyboardShortcut(.escape, modifiers: [])
                 .accessibilityLabel("Back")
             } else {
-                Text("Saizen").font(.heading(library.adultMode ? 19 : 24)).shadow(radius: 6)
+                Text("Saizen").font(.heading(library.adultMode ? 19 : 22)).shadow(color: .black.opacity(0.5), radius: 6)
             }
             Spacer()
             Button {
@@ -147,7 +147,7 @@ struct RootView: View {
                 ForEach([Section.home, .search, .schedule, .modules] + (library.adultMode ? [.adult] : []), id: \.self) { item in
                     Button { library.navigate(item) } label: {
                         Label(item.rawValue, systemImage: item.icon)
-                            .font(.bodyText(16).bold())
+                            .font(.ui(13, .semibold))
                             .padding(.horizontal, library.adultMode ? 6 : 12)
                             .frame(height: 36)
                             .foregroundStyle(library.section == item ? appearance.accent : .white)
@@ -180,167 +180,205 @@ struct Home: View {
     @AppStorage("continueWatching") private var showHistory = true
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                if !library.trending.isEmpty {
-                    hero
-                } else if library.homeError {
-                    Failure(message: "Couldn’t load Home.") { library.homeReload += 1 }
-                        .frame(height: 290)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).frame(height: 290)
-                }
-                if library.fallback {
-                    HStack {
-                        Text("Using MyAnimeList catalog").foregroundStyle(.secondary)
-                        Button("Retry AniList") { library.homeReload += 1 }
-                    }.padding(.horizontal, 32)
-                }
-                let resume = library.continueWatching
-                if showHistory && !resume.isEmpty {
-                    Text(library.incognito ? "This session" : "Continue Watching").font(.heading(22)).padding(.horizontal, 32)
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 16) {
-                            ForEach(resume) { entry in
-                                Button { library.watch(entry.anime, episode: entry.episode) } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Artwork(url: entry.anime.bannerImage ?? entry.anime.coverImage.large)
-                                            .frame(width: 248, height: 132)
-                                            .overlay(alignment: .bottom) {
-                                                if entry.duration > 0 {
-                                                    ProgressView(value: entry.fraction).progressViewStyle(.linear)
-                                                }
-                                            }
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        Text(entry.anime.name).font(.bodyText(17).bold()).lineLimit(1)
-                                        Text(entry.position > 0 ? "Episode \(entry.episode) · \(Int(entry.fraction * 100))%" : "Up next · Episode \(entry.episode)")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(width: 248, alignment: .leading)
-                                }
-                                .contextMenu {
-                                    Button("Remove from Continue Watching") { library.activeHistory.remove(entry) }
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !library.trending.isEmpty {
+                        hero(width: proxy.size.width)
+                    } else if library.homeError {
+                        EmptyState(symbol: "wifi.exclamationmark", title: "Couldn’t load Home",
+                                   message: "Check your connection and try again.") {
+                            Button("Retry") { library.homeReload += 1 }.buttonStyle(.bordered)
+                        }
+                        .frame(height: 420)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity).frame(height: 420)
+                            .accessibilityLabel("Loading Home")
+                    }
+                    if library.fallback {
+                        HStack(spacing: 10) {
+                            Image(systemName: "info.circle").foregroundStyle(Color.text2)
+                            Text("Showing MyAnimeList while AniList is unavailable.").foregroundStyle(Color.text2)
+                            Button("Retry AniList") { library.homeReload += 1 }.buttonStyle(.bordered).controlSize(.small)
+                        }
+                        .font(.ui(13))
+                        .padding(.horizontal, Metrics.margin).padding(.top, 12)
+                    }
+                    let resume = library.continueWatching
+                    if showHistory && !resume.isEmpty {
+                        SectionHeader(title: library.incognito ? "This session" : "Continue Watching")
+                            .padding(.horizontal, Metrics.margin).padding(.top, 28).padding(.bottom, 12)
+                        ScrollView(.horizontal) {
+                            LazyHStack(alignment: .top, spacing: 14) {
+                                ForEach(resume) { entry in
+                                    WideCard(entry: entry) { library.watch(entry.anime, episode: entry.episode) }
+                                        .contextMenu {
+                                            Button("Details") { library.detail = entry.anime }
+                                            Button("Remove from Continue Watching") { library.activeHistory.remove(entry) }
+                                        }
                                 }
                             }
+                            .padding(.horizontal, Metrics.margin)
                         }
-                        .padding(.horizontal, 32)
+                        .scrollIndicators(.hidden)
                     }
-                    .scrollIndicators(.hidden)
-                }
-                if !library.incognito {
-                    ForEach(library.collections.lists) { list in
-                        rail(list.name, items: list.items)
+                    if !library.incognito {
+                        ForEach(library.collections.lists) { list in
+                            rail(list.name, items: list.items)
+                        }
+                        if !showHistory { rail("Watching", items: library.trackers.watching) }
                     }
-                    if !showHistory { rail("Watching", items: library.trackers.watching) }
+                    rail("Trending now", items: library.trending, sort: "TRENDING_DESC")
+                    rail("Popular this season", items: library.popular, sort: "POPULARITY_DESC")
+                    rail("Top rated", items: library.topRated, sort: "SCORE_DESC")
                 }
-                rail("Trending now", items: library.trending, sort: "TRENDING_DESC")
-                rail("Popular this season", items: library.popular, sort: "POPULARITY_DESC")
-                rail("Top rated", items: library.topRated, sort: "SCORE_DESC")
+                .padding(.bottom, 36)
             }
-            .padding(.bottom, 32)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .buttonStyle(PressFeedback())
-
     }
 
-    private var hero: some View {
+    private func hero(width: CGFloat) -> some View {
         let slides = Array(library.trending.filter { $0.bannerImage != nil }.prefix(8))
-        let items = slides.isEmpty ? Array(library.trending.prefix(8)) : slides
+        let pool = slides.isEmpty ? Array(library.trending.prefix(8)) : slides
+        // Favour shorter titles so the name never covers most of the artwork.
+        let short = pool.filter { $0.name.count <= 36 }
+        let items = short.count >= 3 ? short : pool
         let featured = items[slide % items.count]
         let running = !paused && !reduceMotion && scenePhase == .active && library.detail == nil
-        return GeometryReader { proxy in
-            ZStack(alignment: .bottomLeading) {
-                Backdrop(anime: featured).id(featured.id).transition(.opacity)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(featured.name).font(.heading(36)).shadow(color: .black, radius: 8).lineLimit(2).minimumScaleFactor(0.7)
-                        .frame(maxWidth: proxy.size.width * 0.68, alignment: .leading)
-                    Text(featured.metadata).font(.bodyText(17)).foregroundStyle(.white.opacity(0.85))
-                    HStack(spacing: 12) {
-                        WatchButton(library: library, anime: featured)
-                        Button("Details") { library.detail = featured }
-                            .buttonStyle(.glass)
-                    }
-                    .padding(.top, 4)
-                    HStack(spacing: 6) {
-                        ForEach(items.indices, id: \.self) { index in
-                            Button {
-                                slide = index
-                                paused = true
-                            } label: {
-                                Capsule().fill(index == slide ? appearance.accent : .white.opacity(0.4))
-                                    .frame(width: 25, height: 4).frame(height: 24).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(items[index].name)
-                        }
-                        Spacer()
-                        if !reduceMotion {
-                            Button { paused.toggle() } label: {
-                                Image(systemName: paused ? "play.fill" : "pause.fill").frame(width: 32, height: 28)
-                            }
-                            .accessibilityLabel(paused ? "Play slideshow" : "Pause slideshow")
-                        }
-                    }
-                    .padding(.top, 8)
+        let height: CGFloat = width >= 980 ? 520 : 440
+        return ZStack(alignment: .bottom) {
+            Backdrop(anime: featured).id(featured.id).transition(.opacity)
+                .frame(height: height).clipped()
+            VStack(spacing: 10) {
+                Text(featured.name).font(.heading(width >= 980 ? 46 : 36))
+                    .multilineTextAlignment(.center)
+                    .shadow(color: .black.opacity(0.6), radius: 12).lineLimit(2).minimumScaleFactor(0.6)
+                    .help(featured.name)
+                Text(featured.shortMetadata).font(.ui(14)).foregroundStyle(Color.text2)
+                HStack(spacing: 10) {
+                    WatchButton(library: library, anime: featured)
+                    Button("Details") { library.detail = featured }
+                        .buttonStyle(SecondaryButtonStyle())
                 }
-                .padding(.horizontal, 32)
+                .padding(.top, 6)
+                HStack(spacing: 2) {
+                    ForEach(items.indices, id: \.self) { index in
+                        Button {
+                            slide = index
+                            paused = true
+                        } label: {
+                            Capsule().fill(index == slide % items.count ? Color.white : .white.opacity(0.35))
+                                .frame(width: index == slide % items.count ? 18 : 6, height: 6)
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(items[index].name)
+                        .accessibilityAddTraits(index == slide % items.count ? .isSelected : [])
+                    }
+                    if !reduceMotion {
+                        Button { paused.toggle() } label: {
+                            Image(systemName: paused ? "play.fill" : "pause.fill").font(.ui(10))
+                                .foregroundStyle(Color.text2).frame(width: 24, height: 24)
+                        }
+                        .accessibilityLabel(paused ? "Play slideshow" : "Pause slideshow")
+                        .help(paused ? "Play slideshow" : "Pause slideshow")
+                    }
+                }
+                .padding(.top, 4)
             }
-            .task(id: running) {
-                guard running else { return }
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(6.5)) } catch { return }
-                    slide = (slide + 1) % items.count
-                }
+            .frame(maxWidth: 760)
+            .padding(.horizontal, Metrics.margin)
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .task(id: running) {
+            guard running else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(6.5)) } catch { return }
+                slide = (slide + 1) % items.count
             }
         }
-        .frame(height: 410)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: featured.id)
     }
 
     @ViewBuilder private func rail(_ title: String, items: [Anime], sort: String? = nil) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(title).font(.heading(22))
-                    Spacer()
-                    if let sort {
-                        Button("View more", systemImage: "chevron.right") {
-                            var filters = SearchFilters()
-                            filters.sort = sort
-                            if title == "Popular this season" { filters.useCurrentSeason() }
-                            library.browse(filters)
-                        }.foregroundStyle(appearance.accent)
-                    }
-                }.padding(.horizontal, 32)
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: title, accessory: sort == nil ? nil : "View more", action: sort.map { sort in {
+                    var filters = SearchFilters()
+                    filters.sort = sort
+                    if title == "Popular this season" { filters.useCurrentSeason() }
+                    library.browse(filters)
+                } })
+                .padding(.horizontal, Metrics.margin)
                 ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 16) {
+                    LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items) { anime in
                             Poster(anime: anime) { library.detail = anime }
-                                .frame(width: 158, alignment: .top)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: 142, alignment: .top)
                         }
                     }
-                    .padding(.horizontal, 32)
+                    .padding(.horizontal, Metrics.margin)
                 }
                 .scrollIndicators(.hidden)
             }
+            .padding(.top, 28)
         }
+    }
+}
+
+/// A wide artwork card with progress, for Continue Watching.
+struct WideCard: View {
+    let entry: Checkpoint
+    let action: () -> Void
+    @Environment(Appearance.self) private var appearance
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Artwork(url: entry.anime.bannerImage ?? entry.anime.coverImage.large)
+                    .frame(width: 280, height: 150)
+                    .overlay(alignment: .bottom) {
+                        if entry.duration > 0 {
+                            ProgressView(value: entry.fraction).progressViewStyle(.linear).tint(appearance.accent)
+                                .padding(.horizontal, 12).padding(.bottom, 10)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(hovering ? appearance.accent : .clear, lineWidth: 2)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.anime.name).font(.ui(14, .semibold)).lineLimit(1)
+                    Text(entry.position > 0 ? "Episode \(entry.episode) · \(Int(entry.fraction * 100))%" : "Up next · Episode \(entry.episode)")
+                        .font(.ui(12)).foregroundStyle(Color.text2).lineLimit(1)
+                }
+            }
+            .frame(width: 280, alignment: .leading)
+        }
+        .buttonStyle(PressFeedback())
+        .onHover { hovering = $0 }
+        .help(entry.anime.name)
+        .accessibilityLabel("\(entry.anime.name), episode \(entry.episode)")
     }
 }
 
 struct WatchButton: View {
     let library: Library
     let anime: Anime
+    var fill = false
 
     var body: some View {
         let title = library.resumeEpisode(anime).map { "Continue EP \($0)" } ?? "Watch"
         Button { library.watch(anime) } label: {
-            Label(title, systemImage: "play.fill")
+            Label(title, systemImage: "play.fill").frame(maxWidth: fill ? .infinity : nil).frame(minWidth: 132)
         }
-        .buttonStyle(.glassProminent)
-        .controlSize(.large)
-        .font(.bodyText(17).bold())
+        .buttonStyle(PrimaryButtonStyle())
         .disabled(anime.episodeCount == 0)
+        .accessibilityLabel(title)
     }
 }
 
@@ -372,13 +410,13 @@ struct Artwork: View {
     let url: URL?
 
     var body: some View {
-        Color(white: 0.12)
+        Color.cell
             .overlay {
-                AsyncImage(url: url) { phase in
+                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
-                    } else if phase.error != nil {
-                        Image(systemName: "film").foregroundStyle(.secondary)
+                    } else if phase.error != nil || url == nil {
+                        Image(systemName: "photo").font(.ui(18)).foregroundStyle(Color.text3)
                     }
                 }
             }
@@ -387,30 +425,45 @@ struct Artwork: View {
     }
 }
 
+/// A 2:3 poster with a one-line title and a quiet subtitle.
 struct Poster: View {
     @Environment(Appearance.self) private var appearance
     let anime: Anime
+    var subtitle: String?
     let action: () -> Void
     @State private var hovering = false
 
+    init(anime: Anime, subtitle: String? = nil, action: @escaping () -> Void) {
+        self.anime = anime
+        self.subtitle = subtitle
+        self.action = action
+    }
+
     var body: some View {
+        let detail = subtitle ?? anime.shortMetadata
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 Artwork(url: anime.coverImage.large)
-                    .aspectRatio(0.69, contentMode: .fit)
+                    .aspectRatio(2 / 3, contentMode: .fit)
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                    .clipShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 13).stroke(hovering ? appearance.accent : .clear, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
+                            .stroke(hovering ? appearance.accent : .white.opacity(0.06), lineWidth: hovering ? 2 : 1)
                     }
-                Text(anime.name).font(.bodyText(17).bold()).lineLimit(2, reservesSpace: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(anime.name).font(.ui(13, .medium)).lineLimit(1)
+                    Text(detail.isEmpty ? " " : detail).font(.ui(12)).foregroundStyle(Color.text2).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressFeedback())
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.14), value: hovering)
         .help(anime.name)
+        .accessibilityLabel(detail.isEmpty ? anime.name : "\(anime.name), \(detail)")
     }
 }
 
@@ -419,8 +472,7 @@ struct Failure: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text(message)
+        EmptyState(symbol: "wifi.exclamationmark", title: message, message: "Check your connection and try again.") {
             Button("Retry", action: retry).buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
