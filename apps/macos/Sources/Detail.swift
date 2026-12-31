@@ -96,13 +96,22 @@ struct Detail: View {
                 let loaded = try await TitleInfo.load(anime.id)
                 info = loaded
                 if franchise.isEmpty { franchise = loaded.watchOrder(currentAnime) }
-                let result = await TitleInfo.loadFranchiseWithStatus(root: currentAnime, seedEdges: loaded.relations.edges)
+                let result = await TitleInfo.loadFranchiseWithStatus(
+                    root: currentAnime,
+                    seedEdges: loaded.relations.edges,
+                    useCache: !library.incognito && !anime.isRestricted
+                )
                 if !Task.isCancelled {
-                    franchise = result.items
-                    if result.complete { franchiseSavedAt = Date() }
+                    let merged = TitleInfo.mergeFranchise(
+                        existing: franchise,
+                        existingSavedAt: franchiseSavedAt,
+                        result: result
+                    )
+                    franchise = merged.items
+                    franchiseSavedAt = merged.savedAt
                     if !library.incognito && !anime.isRestricted {
-                        TitleDetailCache(info: loaded, episodeInfo: episodeInfo, franchise: result.items,
-                                         themes: themes, franchiseSavedAt: franchiseSavedAt).save(id: anime.id)
+                        TitleDetailCache(info: loaded, episodeInfo: episodeInfo, franchise: merged.items,
+                                         themes: themes, franchiseSavedAt: merged.savedAt).save(id: anime.id)
                     }
                 }
             } catch {

@@ -80,7 +80,7 @@ final class DownloadOfflineTests: XCTestCase {
             baseDir: dir
         )
         XCTAssertEqual(savedTracks.count, 1)
-        let reloadedTracks = OfflineDownloadMeta.loadSubtitles(jobId: "job-1", baseDir: dir)
+        let reloadedTracks = OfflineDownloadMeta.loadSubtitles(jobId: "job-1", baseDir: dir, legacyBaseDir: nil)
         XCTAssertEqual(reloadedTracks.count, 1)
         XCTAssertTrue(reloadedTracks[0].url.isFileURL)
         let text = try String(contentsOf: reloadedTracks[0].url, encoding: .utf8)
@@ -88,8 +88,8 @@ final class DownloadOfflineTests: XCTestCase {
         XCTAssertEqual(cues.count, 1)
         XCTAssertEqual(cues[0].text, "Beyond Journey's End")
 
-        OfflineDownloadMeta.removeSubtitles(jobId: "job-1", baseDir: dir)
-        XCTAssertTrue(OfflineDownloadMeta.loadSubtitles(jobId: "job-1", baseDir: dir).isEmpty)
+        OfflineDownloadMeta.removeSubtitles(jobId: "job-1", baseDir: dir, legacyBaseDir: nil)
+        XCTAssertTrue(OfflineDownloadMeta.loadSubtitles(jobId: "job-1", baseDir: dir, legacyBaseDir: nil).isEmpty)
 
         // Lasting storage must live under Application Support (not Caches) and migrate legacy Caches files
         XCTAssertTrue(OfflineDownloadMeta.lastingBaseDir.path.contains("Application Support"))

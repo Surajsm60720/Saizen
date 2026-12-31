@@ -96,12 +96,28 @@ final class Trackers {
         var providers: Set<Provider>
     }
 
-    private(set) var signedIn = Set(Provider.allCases.filter { AccountToken.read($0) != nil })
+    struct TokenStore {
+        var read: (Provider) -> AccountToken?
+        var delete: (Provider) -> Void
+
+        static let live = TokenStore(
+            read: { AccountToken.read($0) },
+            delete: { SaizenKeychain.delete(account: $0.account) }
+        )
+    }
+
+    private let tokenStore: TokenStore
+    private let defaults: UserDefaults?
+    private(set) var signedIn: Set<Provider>
+    private(set) var loadedProviders: Set<Provider> = []
     private var aniWatching: [Anime] = []
     private var malWatching: [Anime] = []
     private var aniAllMedia: [Anime] = []
     private var malAllMedia: [Anime] = []
     var onLoaded: (() -> Void)?
+    var hasLoadedAllSignedIn: Bool {
+        !signedIn.isEmpty && signedIn.isSubset(of: loadedProviders)
+    }
     var watching: [Anime] {
         let ids = Set(aniWatching.compactMap(\.idMal))
         return aniWatching + malWatching.filter { !ids.contains($0.idMal ?? 0) }
@@ -145,8 +161,17 @@ final class Trackers {
         (anime.id > 0 && signedIn.contains(.aniList)) || (anime.idMal != nil && signedIn.contains(.mal))
     }
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: "pendingTrackerUpdates") {
+    init(
+        signedIn: Set<Provider>? = nil,
+        loadedProviders: Set<Provider> = [],
+        tokenStore: TokenStore = .live,
+        defaults: UserDefaults? = .standard
+    ) {
+        self.tokenStore = tokenStore
+        self.defaults = defaults
+        self.signedIn = signedIn ?? Set(Provider.allCases.filter { tokenStore.read($0) != nil })
+        self.loadedProviders = loadedProviders
+        if let data = defaults?.data(forKey: "pendingTrackerUpdates") {
             pending = (try? JSONDecoder().decode([Pending].self, from: data)) ?? []
         }
     }
@@ -192,8 +217,9 @@ final class Trackers {
     }
 
     func disconnect(_ provider: Provider) {
-        SaizenKeychain.delete(account: provider.account)
+        tokenStore.delete(provider)
         signedIn.remove(provider)
+        loadedProviders.remove(provider)
         if provider == .aniList {
             aniEntries = [:]
             entryIDs = [:]
@@ -234,9 +260,14 @@ final class Trackers {
             }
             return await group.reduce(into: [(Provider, Error)]()) { if let failure = $1 { $0.append(failure) } }
         }
+        let failedProviders = Set(failures.map(\.0))
+        for provider in providers where !failedProviders.contains(provider) {
+            loadedProviders.insert(provider)
+        }
         let ended = failures.filter { ($0.1 as? URLError)?.code == .userAuthenticationRequired }.map(\.0)
         // Asks for a new sign-in. Episodes waiting to be sent stay queued for it.
         signedIn.subtract(ended)
+        loadedProviders.subtract(ended)
         message = Self.summary(ended: ended, failed: failures.map(\.0).filter { !ended.contains($0) })
         if notify { onLoaded?() }
     }
@@ -250,7 +281,7 @@ final class Trackers {
     }
 
     private func token(_ provider: Provider) async throws -> String {
-        guard let stored = AccountToken.read(provider) else { throw URLError(.userAuthenticationRequired) }
+        guard let stored = tokenStore.read(provider) else { throw URLError(.userAuthenticationRequired) }
         if let expiry = stored.expiresAt, expiry < Date().addingTimeInterval(60) {
             guard provider == .mal, let refresh = stored.refresh_token else { throw URLError(.userAuthenticationRequired) }
             let renewed = try await Authorization.malToken(["grant_type": "refresh_token", "refresh_token": refresh])
@@ -360,7 +391,7 @@ final class Trackers {
 
     private func persist() {
         pending.removeAll { $0.providers.isEmpty }
-        UserDefaults.standard.set(try? JSONEncoder().encode(pending), forKey: "pendingTrackerUpdates")
+        defaults?.set(try? JSONEncoder().encode(pending), forKey: "pendingTrackerUpdates")
     }
 
     private func flush(_ provider: Provider) async throws {

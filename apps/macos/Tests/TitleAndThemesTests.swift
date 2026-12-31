@@ -90,14 +90,31 @@ final class TitleAndThemesTests: XCTestCase {
         XCTAssertEqual(rateLimitedBatches.count, 2)
         XCTAssertEqual(partial.map(\.id), [101, 103, 102, 104])
 
-        // Recent saved TitleDetailCache is reused without making network requests
+        // Recent saved TitleDetailCache is reused without making network requests and preserves original savedAt
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         TitleInfo.clearFranchiseCache()
-        TitleDetailCache(info: nil, episodeInfo: nil, franchise: ordered, themes: nil, franchiseSavedAt: Date()).save(id: s1.id, dir: dir)
-        let reused = await TitleInfo.loadFranchise(root: s1, seedEdges: [], cacheDir: dir, useCache: true)
-        XCTAssertEqual(reused.map(\.id), ordered.map(\.id))
+        let originalSavedAt = Date().addingTimeInterval(-3600)
+        TitleDetailCache(info: nil, episodeInfo: nil, franchise: ordered, themes: nil, franchiseSavedAt: originalSavedAt).save(id: s1.id, dir: dir)
+        let reused = await TitleInfo.loadFranchiseWithStatus(root: s1, seedEdges: [], cacheDir: dir, useCache: true)
+        XCTAssertEqual(reused.items.map(\.id), ordered.map(\.id))
+        XCTAssertTrue(reused.complete)
+        XCTAssertEqual(try XCTUnwrap(reused.savedAt).timeIntervalSince1970, originalSavedAt.timeIntervalSince1970, accuracy: 1.0,
+                       "Cache hit must preserve original savedAt so the 24h TTL does not slide forever")
+
+        // Rate-limited partial load MUST NOT replace a fuller saved franchise
+        let partialResult = await TitleInfo.loadFranchiseWithStatus(
+            root: s1,
+            seedEdges: [.init(relationType: "SEQUEL", node: s2)],
+            useCache: false,
+            fetchBatch: { _ in throw Catalog.CatalogError.rateLimited }
+        )
+        XCTAssertFalse(partialResult.complete)
+        XCTAssertEqual(partialResult.items.count, 2)
+        let merged = TitleInfo.mergeFranchise(existing: ordered, existingSavedAt: originalSavedAt, result: partialResult)
+        XCTAssertEqual(merged.items.map(\.id), ordered.map(\.id), "Partial rate-limited result must not overwrite fuller saved franchise")
+        XCTAssertEqual(merged.savedAt, originalSavedAt)
         TitleInfo.clearFranchiseCache()
     }
 

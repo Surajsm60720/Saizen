@@ -78,8 +78,7 @@ struct TitleInfo: Codable {
     }
 
     static func loadRelationsBatch(_ ids: [Int]) async throws -> [Int: [Relation]] {
-        let batch = Array(ids.prefix(50))
-        guard !batch.isEmpty else { return [:] }
+        guard !ids.isEmpty else { return [:] }
         let query = """
         query($ids:[Int]) {
           Page(perPage:50) {
@@ -90,10 +89,13 @@ struct TitleInfo: Codable {
           }
         }
         """
-        let response: RelationBatchResult = try await Catalog.request(query: query, variables: ["ids": batch])
         var out: [Int: [Relation]] = [:]
-        for item in response.Page.media {
-            out[item.id] = item.relations?.edges ?? []
+        for start in stride(from: 0, to: ids.count, by: 50) {
+            let chunk = Array(ids[start..<min(start + 50, ids.count)])
+            let response: RelationBatchResult = try await Catalog.request(query: query, variables: ["ids": chunk])
+            for item in response.Page.media {
+                out[item.id] = item.relations?.edges ?? []
+            }
         }
         return out
     }
@@ -165,18 +167,20 @@ struct TitleInfo: Codable {
         useCache: Bool = true,
         fetchBatch: (([Int]) async throws -> [Int: [Relation]])? = nil,
         fetchRelations: ((Int) async throws -> [Relation])? = nil
-    ) async -> (items: [Anime], complete: Bool) {
+    ) async -> (items: [Anime], complete: Bool, savedAt: Date?) {
         let customFetcher = fetchBatch != nil || fetchRelations != nil
-        if useCache && !customFetcher {
+        let allowCache = useCache && !customFetcher && !root.isRestricted
+        if allowCache {
             let now = Date()
             if let hit = await MainActor.run(body: { franchiseCache[root.id] }),
                now.timeIntervalSince(hit.savedAt) < franchiseCacheTTL, !hit.items.isEmpty {
-                return (hit.items, true)
+                return (hit.items, true, hit.savedAt)
             }
             if let saved = TitleDetailCache.load(id: root.id, dir: cacheDir ?? TitleDetailCache.defaultDir),
                saved.isFranchiseFresh(now: now), !saved.franchise.isEmpty {
-                await MainActor.run { franchiseCache[root.id] = (saved.franchiseSavedAt ?? now, saved.franchise) }
-                return (saved.franchise, true)
+                let savedAt = saved.franchiseSavedAt ?? now
+                await MainActor.run { franchiseCache[root.id] = (savedAt, saved.franchise) }
+                return (saved.franchise, true, savedAt)
             }
         }
 
@@ -243,10 +247,27 @@ struct TitleInfo: Codable {
 
         let ordered = releaseOrdered(Array(discovered.values))
         let complete = !incomplete && !Task.isCancelled
-        if useCache && !customFetcher && complete && !ordered.isEmpty {
-            await MainActor.run { franchiseCache[root.id] = (Date(), ordered) }
+        let savedAt: Date? = complete && !ordered.isEmpty ? Date() : nil
+        if allowCache, let savedAt {
+            await MainActor.run { franchiseCache[root.id] = (savedAt, ordered) }
         }
-        return (ordered, complete)
+        return (ordered, complete, savedAt)
+    }
+
+    /// Merges a freshly loaded franchise with any previously saved one so a partial/rate-limited load
+    /// never replaces a fuller saved list on screen or on disk, and cache hits keep their original savedAt.
+    static func mergeFranchise(
+        existing: [Anime],
+        existingSavedAt: Date?,
+        result: (items: [Anime], complete: Bool, savedAt: Date?)
+    ) -> (items: [Anime], savedAt: Date?) {
+        if result.complete && !result.items.isEmpty {
+            return (result.items, result.savedAt ?? existingSavedAt)
+        }
+        if result.items.count > existing.count {
+            return (result.items, nil)
+        }
+        return (existing, existingSavedAt)
     }
 
     func people(_ group: String) -> [Person] {

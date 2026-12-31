@@ -94,12 +94,12 @@ final class Library {
     var player: Playback?
     var query = "" {
         didSet {
-            if !incognito { UserDefaults.standard.set(query, forKey: "searchQuery") }
+            if !incognito { defaults?.set(query, forKey: "searchQuery") }
         }
     }
     var filters = SearchFilters() {
         didSet {
-            if !incognito { UserDefaults.standard.set(try? JSONEncoder().encode(filters), forKey: "searchFilters") }
+            if !incognito { defaults?.set(try? JSONEncoder().encode(filters), forKey: "searchFilters") }
         }
     }
     var page = 1
@@ -107,7 +107,7 @@ final class Library {
     var topRated: [Anime] = []
     var collections = Collections()
     var downloads = Downloads()
-    var trackers = Trackers()
+    var trackers: Trackers
     var appearance = Appearance()
     var trending: [Anime] = []
     var popular: [Anime] = []
@@ -125,12 +125,12 @@ final class Library {
     var searchReload = 0
     var searchFocus = 0
     let history = History()
-    var incognito = UserDefaults.standard.bool(forKey: "incognito") {
+    var incognito: Bool {
         didSet {
             guard incognito != oldValue else { return }
             if incognito { history.pauseSync() }
             stop()
-            UserDefaults.standard.set(incognito, forKey: "incognito")
+            defaults?.set(incognito, forKey: "incognito")
             if !incognito { privateHistory.clear() }
             resetSearch()
         }
@@ -240,14 +240,14 @@ final class Library {
     }
     let modules = Modules()
     let adultModules = Modules(adult: true)
-    var adultMode = UserDefaults.standard.bool(forKey: "adultMode") {
+    var adultMode: Bool {
         didSet {
-            UserDefaults.standard.set(adultMode, forKey: "adultMode")
+            defaults?.set(adultMode, forKey: "adultMode")
             if adultMode {
                 history.pauseSync()
-                if !UserDefaults.standard.bool(forKey: "adultPrimed") {
+                if !(defaults?.bool(forKey: "adultPrimed") ?? false) {
                     incognito = true
-                    UserDefaults.standard.set(true, forKey: "adultPrimed")
+                    defaults?.set(true, forKey: "adultPrimed")
                 }
             } else {
                 if section == .adult || section == .adultModules { navigate(.home) }
@@ -275,10 +275,15 @@ final class Library {
     }
 
     private let homeCacheURL: URL
+    private let defaults: UserDefaults?
     private var personalizationGeneration = 0
 
-    init(homeCacheURL: URL = HomeCache.defaultURL) {
+    init(homeCacheURL: URL = HomeCache.defaultURL, trackers: Trackers? = nil, defaults: UserDefaults? = .standard) {
         self.homeCacheURL = homeCacheURL
+        self.defaults = defaults
+        self.trackers = trackers ?? Trackers()
+        self.incognito = defaults?.bool(forKey: "incognito") ?? false
+        self.adultMode = defaults?.bool(forKey: "adultMode") ?? false
         resetSearch()
         if let cached = HomeCache.load(from: homeCacheURL) {
             trending = cached.trending
@@ -292,14 +297,14 @@ final class Library {
         history.onCompletion = { [weak self] anime, episode in
             self?.trackers.watched(anime, episode: episode)
         }
-        trackers.onLoaded = { [weak self] in
+        self.trackers.onLoaded = { [weak self] in
             Task { @MainActor in await self?.loadPersonalization() }
         }
     }
 
     private func resetSearch() {
-        let saved = UserDefaults.standard.data(forKey: "searchFilters")
-        query = incognito ? "" : UserDefaults.standard.string(forKey: "searchQuery") ?? ""
+        let saved = defaults?.data(forKey: "searchFilters")
+        query = incognito ? "" : defaults?.string(forKey: "searchQuery") ?? ""
         filters = incognito ? SearchFilters() : saved.flatMap { try? JSONDecoder().decode(SearchFilters.self, from: $0) } ?? SearchFilters()
         results = []
         page = 1
@@ -492,27 +497,38 @@ final class Library {
         }
         let kept = trackers.keptMedia
         guard !kept.isEmpty else {
-            topGenres = []
-            genrePicks = []
-            prequelsSequels = []
-            HomeCache.clearPersonalization(at: homeCacheURL)
+            // Only clear saved suggestions when every signed-in provider actually loaded empty.
+            // On app launch, offline, or after a failed tracker reload, keep the cached rails intact.
+            if trackers.hasLoadedAllSignedIn {
+                topGenres = []
+                genrePicks = []
+                prequelsSequels = []
+                HomeCache.clearPersonalization(at: homeCacheURL)
+            }
             return
         }
         let genres = Trackers.deriveTopGenres(from: kept, limit: 3)
         let onList = trackers.allAniListIDs
         let onMal = trackers.allMalIDs
         let orderedSeedIDs = Self.prioritizedSuggestionSeedIDs(from: kept, trackers: trackers)
-        async let picks = try? Catalog.genrePopular(genres: genres, excluding: onList, excludingMal: onMal)
-        async let related = try? Catalog.prequelsSequels(for: orderedSeedIDs, excluding: onList, excludingMal: onMal)
+        async let picks = genres.isEmpty ? nil : (try? Catalog.genrePopular(genres: genres, excluding: onList, excludingMal: onMal))
+        async let related = orderedSeedIDs.isEmpty ? nil : (try? Catalog.prequelsSequels(for: orderedSeedIDs, excluding: onList, excludingMal: onMal))
         let (loadedPicks, loadedRelated) = await (picks, related)
         guard !Task.isCancelled, generation == personalizationGeneration, !incognito, trackers.connected else { return }
-        topGenres = genres
-        if genres.isEmpty {
+        if !genres.isEmpty {
+            if let loadedPicks {
+                topGenres = genres
+                genrePicks = loadedPicks
+            }
+        } else if trackers.hasLoadedAllSignedIn {
+            topGenres = []
             genrePicks = []
-        } else if let loadedPicks {
-            genrePicks = loadedPicks
         }
-        if let loadedRelated { prequelsSequels = loadedRelated }
+        if !orderedSeedIDs.isEmpty {
+            if let loadedRelated { prequelsSequels = loadedRelated }
+        } else if trackers.hasLoadedAllSignedIn {
+            prequelsSequels = []
+        }
         saveHomeCache()
     }
 

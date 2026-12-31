@@ -173,7 +173,8 @@ final class Playback {
         }
         stallObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self, weak item] _ in
             MainActor.assumeIsolated {
-                guard let self, let item, self.player.currentItem === item, !self.userPaused, !self.ended, let current = self.current, !current.url.isFileURL else { return }
+                guard let self, let item, self.player.currentItem === item, !self.userPaused, !self.ended,
+                      self.player.timeControlStatus != .paused, let current = self.current, !current.url.isFileURL else { return }
                 self.scheduleStallRecovery(for: current)
             }
         }
@@ -345,9 +346,7 @@ final class Playback {
                 let nowPos = self.player.currentTime().seconds
                 let effectivePos = nowPos.isFinite ? nowPos : self.position
                 let nowBuf = self.bufferedEnd(of: self.player.currentItem, near: effectivePos)
-                let stillLoading = (effectivePos > lastPos + 0.05) ||
-                    (nowBuf > lastBuf + 0.05) ||
-                    (self.player.currentItem?.isPlaybackLikelyToKeepUp == true)
+                let stillLoading = (effectivePos > lastPos + 0.05) || (nowBuf > lastBuf + 0.05)
                 if stillLoading {
                     self.stallAttempts = 0
                     lastPos = effectivePos

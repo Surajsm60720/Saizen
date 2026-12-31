@@ -95,7 +95,8 @@ final class HomeSearchTests: XCTestCase {
         XCTAssertEqual(loaded?.genrePicks.map(\.id), [21])
         XCTAssertEqual(loaded?.prequelsSequels.map(\.id), [154587])
 
-        let library = Library(homeCacheURL: url)
+        let isolated = Trackers(signedIn: [], loadedProviders: [], tokenStore: .init(read: { _ in nil }, delete: { _ in }), defaults: nil)
+        let library = Library(homeCacheURL: url, trackers: isolated, defaults: nil)
         XCTAssertTrue(library.homeCached)
         XCTAssertEqual(library.trending.map(\.id), [154587])
         XCTAssertEqual(library.topGenres, ["Fantasy", "Adventure"])
@@ -159,7 +160,12 @@ final class HomeSearchTests: XCTestCase {
     }
 
     func testPrequelsSequelsSeedOrderIsStableAndDeterministic() throws {
-        let trackers = Trackers()
+        let trackers = Trackers(
+            signedIn: [.mal],
+            loadedProviders: [.mal],
+            tokenStore: .init(read: { _ in nil }, delete: { _ in }),
+            defaults: nil
+        )
         let rowsJSON = (1...50).map { i in
             let status = i % 3 == 0 ? "watching" : (i % 2 == 0 ? "completed" : "plan_to_watch")
             let score = (i % 10) + 1
@@ -204,15 +210,23 @@ final class HomeSearchTests: XCTestCase {
             prequelsSequels: [a]
         ).save(to: url)
 
-        let library = Library(homeCacheURL: url)
+        var deletedProviders: [Provider] = []
+        let isolatedTrackers = Trackers(
+            signedIn: [.aniList],
+            loadedProviders: [.aniList],
+            tokenStore: .init(read: { _ in nil }, delete: { deletedProviders.append($0) }),
+            defaults: nil
+        )
+        let library = Library(homeCacheURL: url, trackers: isolatedTrackers, defaults: nil)
         XCTAssertEqual(library.topGenres, ["Fantasy", "Adventure"])
         XCTAssertEqual(library.genrePicks.map(\.id), [21])
         XCTAssertEqual(library.prequelsSequels.map(\.id), [154587])
 
-        // Disconnect triggers personalization cleanup in memory and on disk
+        // Disconnect triggers personalization cleanup in memory and on disk without touching real Keychain
         library.trackers.disconnect(.aniList)
         await library.loadPersonalization()
 
+        XCTAssertEqual(deletedProviders, [.aniList])
         XCTAssertTrue(library.topGenres.isEmpty)
         XCTAssertTrue(library.genrePicks.isEmpty)
         XCTAssertTrue(library.prequelsSequels.isEmpty)
@@ -222,5 +236,86 @@ final class HomeSearchTests: XCTestCase {
         XCTAssertTrue(disk.topGenres.isEmpty)
         XCTAssertTrue(disk.genrePicks.isEmpty)
         XCTAssertTrue(disk.prequelsSequels.isEmpty)
+    }
+
+    func testPersonalizationPreservesSavedDataWhenNotLoadedOrOfflineAndClearsWhenReallyEmpty() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("home-cache.json")
+
+        let a = sampleAnime(id: 154587, title: "Frieren", genres: ["Fantasy"])
+        let b = sampleAnime(id: 21, title: "One Piece", genres: ["Adventure"])
+        let seedCache = HomeCache(
+            trending: [a],
+            popular: [b],
+            topRated: [a],
+            topGenres: ["Fantasy", "Adventure"],
+            genrePicks: [b],
+            prequelsSequels: [a]
+        )
+
+        // 1. Just launched / offline / failed tracker load: signedIn has .aniList, loadedProviders is empty.
+        // Saved personalization MUST stay intact on screen and on disk.
+        seedCache.save(to: url)
+        let notLoadedTrackers = Trackers(
+            signedIn: [.aniList],
+            loadedProviders: [],
+            tokenStore: .init(read: { _ in nil }, delete: { _ in }),
+            defaults: nil
+        )
+        let launchLibrary = Library(homeCacheURL: url, trackers: notLoadedTrackers, defaults: nil)
+        await launchLibrary.loadPersonalization()
+
+        XCTAssertEqual(launchLibrary.topGenres, ["Fantasy", "Adventure"])
+        XCTAssertEqual(launchLibrary.genrePicks.map(\.id), [21])
+        XCTAssertEqual(launchLibrary.prequelsSequels.map(\.id), [154587])
+        let diskAfterLaunch = try XCTUnwrap(HomeCache.load(from: url))
+        XCTAssertEqual(diskAfterLaunch.topGenres, ["Fantasy", "Adventure"])
+        XCTAssertEqual(diskAfterLaunch.genrePicks.map(\.id), [21])
+        XCTAssertEqual(diskAfterLaunch.prequelsSequels.map(\.id), [154587])
+
+        // 2. Partial failure: two providers signed in, only MAL loaded (with MAL-only rows, id < 0 and no genres),
+        // AniList failed. Saved personalization (including prequelsSequels) MUST stay intact on screen and on disk.
+        let partialTrackers = Trackers(
+            signedIn: [.aniList, .mal],
+            loadedProviders: [.mal],
+            tokenStore: .init(read: { _ in nil }, delete: { _ in }),
+            defaults: nil
+        )
+        let malRows = try JSONDecoder().decode(Trackers.MAL.self, from: Data("""
+        {"data":[{"node":{"id":5114,"title":"FMAB","num_episodes":64,"nsfw":"white","status":"finished_airing"},"list_status":{"status":"completed","num_episodes_watched":64,"score":10}}],"paging":{"next":null}}
+        """.utf8))
+        partialTrackers.applyMAL(malRows.data)
+        let partialLibrary = Library(homeCacheURL: url, trackers: partialTrackers, defaults: nil)
+        await partialLibrary.loadPersonalization()
+
+        XCTAssertEqual(partialLibrary.topGenres, ["Fantasy", "Adventure"])
+        XCTAssertEqual(partialLibrary.genrePicks.map(\.id), [21])
+        XCTAssertEqual(partialLibrary.prequelsSequels.map(\.id), [154587])
+        let diskAfterPartial = try XCTUnwrap(HomeCache.load(from: url))
+        XCTAssertEqual(diskAfterPartial.topGenres, ["Fantasy", "Adventure"])
+        XCTAssertEqual(diskAfterPartial.genrePicks.map(\.id), [21])
+        XCTAssertEqual(diskAfterPartial.prequelsSequels.map(\.id), [154587])
+
+        // 3. Really empty: all signed-in providers loaded successfully with 0 kept titles.
+        // Saved personalization SHOULD clear on screen and on disk while keeping public rails.
+        let emptyTrackers = Trackers(
+            signedIn: [.aniList],
+            loadedProviders: [.aniList],
+            tokenStore: .init(read: { _ in nil }, delete: { _ in }),
+            defaults: nil
+        )
+        let emptyLibrary = Library(homeCacheURL: url, trackers: emptyTrackers, defaults: nil)
+        await emptyLibrary.loadPersonalization()
+
+        XCTAssertTrue(emptyLibrary.topGenres.isEmpty)
+        XCTAssertTrue(emptyLibrary.genrePicks.isEmpty)
+        XCTAssertTrue(emptyLibrary.prequelsSequels.isEmpty)
+        let diskAfterEmpty = try XCTUnwrap(HomeCache.load(from: url))
+        XCTAssertEqual(diskAfterEmpty.trending.map(\.id), [154587])
+        XCTAssertTrue(diskAfterEmpty.topGenres.isEmpty)
+        XCTAssertTrue(diskAfterEmpty.genrePicks.isEmpty)
+        XCTAssertTrue(diskAfterEmpty.prequelsSequels.isEmpty)
     }
 }
