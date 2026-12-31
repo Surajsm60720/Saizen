@@ -4,7 +4,8 @@ import { connectAnilist, connectMal, disconnectMal } from '@/lib/auth'
 import { malAccessToken, refreshMalAccessToken, saveMalProgress } from '@/lib/auth/mal-sync'
 import { getMalToken, isAnilistConnected, resetTokenMemoryForTests } from '@/lib/auth/tokens'
 import { fetchViewerAnimeList } from '@/lib/catalog/routed'
-import { peekMalListCache } from '@/lib/catalog/malList'
+import { peekViewerListCache } from '@/lib/anilist/viewer'
+import { fetchMalAnimeList, peekMalListCache } from '@/lib/catalog/malList'
 import { createFakeCore, installTestApp } from '../helpers'
 
 const keychain = new Map<string, string>()
@@ -13,6 +14,9 @@ const realFetch = globalThis.fetch
 let refreshes = 0
 let requests: Array<{ url: string; auth: string | null }> = []
 let listStatus = 200
+const malRow = (id: number, status = 'completed', watched = 1) =>
+  ({ node: { id, title: `Title ${id}`, num_episodes: 28 }, list_status: { status, num_episodes_watched: watched } })
+let malRows = [malRow(52991, 'watching', 4)]
 
 beforeEach(async () => {
   keychain.clear()
@@ -20,6 +24,7 @@ beforeEach(async () => {
   refreshes = 0
   requests = []
   listStatus = 200
+  malRows = [malRow(52991, 'watching', 4)]
   await installTestApp(createFakeCore({
     'SaizenAuth.getSecureItem': ({ key }) => ({ value: keychain.get(String(key)) ?? null }),
     'SaizenAuth.deleteSecureItem': ({ key }) => { keychain.delete(String(key)) },
@@ -36,10 +41,12 @@ beforeEach(async () => {
     const url = String(input)
     requests.push({ url, auth: new Headers(init?.headers).get('Authorization') })
     if (url.includes('/users/@me/animelist')) {
-      return Response.json({ data: [{ node: { id: 52991, title: 'Frieren', num_episodes: 28 },
-        list_status: { status: 'watching', num_episodes_watched: 4 } }] }, { status: listStatus })
+      return Response.json({ data: malRows }, { status: listStatus })
     }
-    if (url.includes('arm.haglund.dev')) return Response.json({ anilist: 154587, myanimelist: 52991 })
+    if (url.includes('arm.haglund.dev')) {
+      const asked = JSON.parse(String(init?.body)) as Array<{ myanimelist: number }>
+      return Response.json(asked.map(({ myanimelist }) => (myanimelist === 77 ? null : { myanimelist, anilist: 101596 + myanimelist })))
+    }
     return Response.json({}, { status: 404 })
   }) as typeof fetch
 })
@@ -119,6 +126,46 @@ describe('lists', () => {
     await disconnectMal()
     expect(peekMalListCache()).toBeNull()
     expect((await readAccounts()).mal).toBe('signedOut')
+  })
+})
+
+describe('long lists', () => {
+  test('MAL titles are matched a hundred at a time, and only once', async () => {
+    store('mal', { accessToken: 'token', refreshToken: 'r1', expiresAt: null })
+    malRows = Array.from({ length: 250 }, (_, i) => malRow(i + 1))
+    const lookups = () => requests.filter((request) => request.url.includes('arm.haglund.dev')).length
+    const list = await fetchMalAnimeList({ force: true })
+    expect(list).toHaveLength(250)
+    expect(list[0]!.media.id).toBe(101597)
+    expect(list[76]!.media.id).toBe(77) // no AniList match keeps its own id
+    expect(lookups()).toBe(3)
+    await fetchMalAnimeList({ force: true })
+    expect(lookups()).toBe(3)
+  })
+  test('AniList lists load without relations, share one request and keep every status saved', async () => {
+    store('anilist', { accessToken: 'token', expiresAt: null })
+    const bodies: string[] = []
+    const relations = { edges: [{ relationType: 'SEQUEL', node: { id: 9 } }] }
+    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+      const body = String(init?.body)
+      bodies.push(body)
+      const media = (id: number) => ({ id, title: { romaji: `Title ${id}` } })
+      return Response.json({ data: body.includes('MediaListCollection')
+        ? { MediaListCollection: { lists: [{ entries: [
+            { id: 1, status: 'CURRENT', progress: 2, updatedAt: 5, media: media(1) },
+            { id: 2, status: 'COMPLETED', progress: 9, updatedAt: 6, media: media(2) }] }] } }
+        : body.includes('id_in') ? { Page: { media: [{ id: 1, relations }] } } : { Viewer: { id: 7, name: 'a' } } })
+    }) as typeof fetch
+    const [watching, all] = await Promise.all([fetchViewerAnimeList(['CURRENT']), fetchViewerAnimeList()])
+    expect(watching.map((entry) => entry.media.id)).toEqual([1])
+    expect(all).toHaveLength(2)
+    const lists = bodies.filter((body) => body.includes('MediaListCollection'))
+    expect(lists).toHaveLength(1)
+    expect(lists[0]).not.toContain('relationType')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const saved = peekViewerListCache()!
+    expect(saved).toHaveLength(2)
+    expect(saved[0]!.media.relations?.edges).toHaveLength(1)
   })
 })
 

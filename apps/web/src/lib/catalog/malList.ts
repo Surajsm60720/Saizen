@@ -1,9 +1,9 @@
 import { signOutCount } from '@/lib/auth/tokens'
 import { malAccessToken, refreshMalAccessToken } from '@/lib/auth/mal-sync'
 import { saizenFetch } from '@/lib/extensions/fetch'
-import type { MediaListEntry } from '@/lib/anilist/viewer'
+import { LIST_RELATIONS_EVENT, type MediaListEntry } from '@/lib/anilist/viewer'
 import type { AnimeMedia } from '@/lib/anilist/client'
-import { canonicalMediaId } from './idMap'
+import { canonicalMediaId, mapMalIdsToCanonical } from './idMap'
 import { jikanGet } from './jikanHttp'
 import { mapJikanAnime, type JikanAnime } from './jikanMap'
 
@@ -45,11 +45,19 @@ export function clearMalListCache() {
   storage()?.removeItem(MAL_LIST_CACHE_KEY)
 }
 
-function writeCache(entries: MediaListEntry[]) {
+function savedAt(): number {
+  try {
+    return (JSON.parse(storage()?.getItem(MAL_LIST_CACHE_KEY) || '{}') as Partial<CacheBlob>).at ?? Date.now()
+  } catch {
+    return Date.now()
+  }
+}
+
+function writeCache(entries: MediaListEntry[], at = Date.now()) {
   const store = storage()
   if (!store) return
   try {
-    store.setItem(MAL_LIST_CACHE_KEY, JSON.stringify({ at: Date.now(), entries }))
+    store.setItem(MAL_LIST_CACHE_KEY, JSON.stringify({ at, entries }))
   } catch {
     /* quota */
   }
@@ -101,7 +109,7 @@ async function malGet(path: string, access: string): Promise<Response> {
 
 /**
  * Pull the user's MAL anime list and shape it like AniList MediaListEntry[].
- * Relations are filled best-effort from Jikan for CURRENT titles only (rate limit).
+ * Relations for CURRENT titles arrive later from Jikan, which allows few requests a second.
  */
 export async function fetchMalAnimeList(opts?: {
   force?: boolean
@@ -120,7 +128,8 @@ export async function fetchMalAnimeList(opts?: {
 
   const nodes: Array<{ node: MalNode; list_status?: MalNode['my_list_status'] }> = []
   let offset = 0
-  const limit = 100
+  // MAL allows up to 1000 per page.
+  const limit = 1000
 
   for (let page = 0; page < 10; page++) {
     const fields =
@@ -149,11 +158,13 @@ export async function fetchMalAnimeList(opts?: {
     offset += limit
   }
 
+  const ids = await mapMalIdsToCanonical(nodes.map((row) => row.node.id))
+  const known = new Map((readCache(true) ?? []).map((entry) => [entry.media.idMal, entry.media.relations]))
   const entries: MediaListEntry[] = []
   for (const row of nodes) {
     const node = row.node
     const list = row.list_status ?? node.my_list_status
-    const id = await canonicalMediaId(node.id)
+    const id = ids.get(node.id) ?? node.id
     const media: AnimeMedia = {
       id,
       idMal: node.id,
@@ -180,7 +191,7 @@ export async function fetchMalAnimeList(opts?: {
         : null,
       seasonYear: node.start_season?.year ?? null,
       genres: (node.genres ?? []).map((g) => g.name),
-      relations: { edges: [] }
+      relations: known.get(node.id) ?? { edges: [] }
     }
 
     const updatedAt = list?.updated_at ? Date.parse(list.updated_at) : Date.now()
@@ -195,29 +206,45 @@ export async function fetchMalAnimeList(opts?: {
     })
   }
 
-  // Enrich a few CURRENT entries with Jikan relations for prequel/sequel rail.
-  const current = entries
-    .filter((e) => e.status === 'CURRENT' || e.status === 'REPEATING')
-    .slice(0, 8)
-  for (const entry of current) {
-    const malId = entry.media.idMal
-    if (!malId) continue
-    try {
-      const full = await jikanGet<{ data?: JikanAnime }>(`/anime/${malId}/full`)
-      if (!full.data) continue
-      const mapped = await mapJikanAnime(full.data, {
-        anilistId: entry.media.id,
-        includeRelations: true
-      })
-      entry.media.relations = mapped.relations
-      entry.media.genres = mapped.genres ?? entry.media.genres
-    } catch {
-      /* skip */
-    }
+  if (signOutCount('mal') === session) {
+    writeCache(entries)
+    void addRelations(entries, session)
   }
-
-  if (signOutCount('mal') === session) writeCache(entries)
   return entries
+}
+
+let addingRelations = false
+
+/** Prequels and sequels for a few CURRENT titles, for the Home rail. The list doesn't wait for them. */
+async function addRelations(entries: MediaListEntry[], session: number): Promise<void> {
+  if (addingRelations) return
+  addingRelations = true
+  try {
+    const found = new Map<number, AnimeMedia>()
+    const current = entries
+      .filter((e) => (e.status === 'CURRENT' || e.status === 'REPEATING') && !e.media.relations?.edges?.length)
+      .slice(0, 8)
+    for (const entry of current) {
+      const malId = entry.media.idMal
+      if (!malId || signOutCount('mal') !== session) continue
+      try {
+        const full = await jikanGet<{ data?: JikanAnime }>(`/anime/${malId}/full`)
+        if (full.data) found.set(malId, await mapJikanAnime(full.data, { anilistId: entry.media.id, includeRelations: true }))
+      } catch {
+        /* skip */
+      }
+    }
+    // The list may have changed meanwhile, so add to what is saved now.
+    const saved = readCache(true)
+    if (!found.size || !saved || signOutCount('mal') !== session) return
+    writeCache(saved.map((entry) => {
+      const more = entry.media.idMal ? found.get(entry.media.idMal) : undefined
+      return more ? { ...entry, media: { ...entry.media, relations: more.relations, genres: more.genres ?? entry.media.genres } } : entry
+    }), savedAt())
+    window.dispatchEvent(new Event(LIST_RELATIONS_EVENT))
+  } finally {
+    addingRelations = false
+  }
 }
 
 function mapMalAiringStatus(status?: string | null): string | null {
@@ -334,8 +361,8 @@ export async function fetchMalListEntry(
         genres: (node.genres ?? []).map((g) => g.name)
       }
     }
-    const existing = readCache(true) ?? []
-    writeCache([entry, ...existing.filter((e) => e.media.id !== entry.media.id)])
+    const existing = readCache(true)
+    writeCache([entry, ...(existing ?? []).filter((e) => e.media.id !== entry.media.id)], existing ? savedAt() : 1)
     return { status: 'found', entry }
   } catch {
     return cached

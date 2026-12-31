@@ -2,7 +2,7 @@ import { getAnilistToken, signOutCount } from '@/lib/auth/tokens'
 import type { AnimeMedia, AnimeRelationEdge } from './client'
 import { displayTitle } from './client'
 
-const LIST_MEDIA = `
+const LIST_FIELDS = `
   id
   idMal
   episodes
@@ -15,6 +15,9 @@ const LIST_MEDIA = `
   bannerImage
   title { romaji english native userPreferred }
   coverImage { large medium }
+`
+
+const LIST_RELATIONS = `
   relations {
     edges {
       relationType
@@ -31,6 +34,8 @@ const LIST_MEDIA = `
     }
   }
 `
+
+const LIST_MEDIA = LIST_FIELDS + LIST_RELATIONS
 
 export type MediaListEntry = {
   id: number
@@ -67,6 +72,9 @@ function storage(): Storage | null {
   }
 }
 
+/** The last parsed copy. Parsing a long list on every read made scrolling and opening titles stutter. */
+let parsedList: { raw: string; value: ListCache } | null = null
+
 function readListCache(opts?: { allowStale?: boolean }): MediaListEntry[] | null {
   const store = storage()
   if (!store) return null
@@ -85,7 +93,8 @@ function readListCache(opts?: { allowStale?: boolean }): MediaListEntry[] | null
       }
     }
     if (!raw) return null
-    const parsed = JSON.parse(raw) as ListCache
+    const parsed = parsedList?.raw === raw ? parsedList.value : (JSON.parse(raw) as ListCache)
+    parsedList = { raw, value: parsed }
     if (!parsed?.at || !Array.isArray(parsed.entries)) return null
     if (!opts?.allowStale && Date.now() - parsed.at > LIST_CACHE_TTL_MS) return null
     return parsed.entries
@@ -94,11 +103,11 @@ function readListCache(opts?: { allowStale?: boolean }): MediaListEntry[] | null
   }
 }
 
-function writeListCache(entries: MediaListEntry[]) {
+function writeListCache(entries: MediaListEntry[], at = Date.now()) {
   const store = storage()
   if (!store) return
   try {
-    store.setItem(LIST_CACHE_KEY, JSON.stringify({ at: Date.now(), entries }))
+    store.setItem(LIST_CACHE_KEY, JSON.stringify({ at, entries }))
   } catch {
     /* quota */
   }
@@ -165,17 +174,36 @@ function normalizeEntry(partial: {
   }
 }
 
+/** Changes made on this device. A list that was already downloading when one was made gets it added on arrival. */
+const localEdits = new Map<number, { edit: number; entry: MediaListEntry | null }>()
+let editCount = 0
+
+function withEditsSince(entries: MediaListEntry[], start: number): MediaListEntry[] {
+  let next = entries
+  for (const [id, { edit, entry }] of localEdits) {
+    if (edit <= start) continue
+    next = next.filter((e) => e.media.id !== id)
+    if (entry) next.unshift(entry)
+  }
+  return next
+}
+
 /** Patch one entry in the session list cache (keeps Home rails warm). */
 export function upsertViewerListCacheEntry(entry: MediaListEntry) {
-  const existing = readListCache() ?? []
-  const next = [entry, ...existing.filter((e) => e.media.id !== entry.media.id)]
-  writeListCache(next)
+  localEdits.set(entry.media.id, { edit: ++editCount, entry })
+  // An out-of-date list is still the user's list. Keep it, and keep its age so it is refreshed on time.
+  const existing = readListCache({ allowStale: true })
+  writeListCache(
+    [entry, ...(existing ?? []).filter((e) => e.media.id !== entry.media.id)],
+    existing ? parsedList?.value.at : 1
+  )
 }
 
 export function removeViewerListCacheEntry(mediaId: number) {
+  localEdits.set(mediaId, { edit: ++editCount, entry: null })
   const existing = readListCache({ allowStale: true })
   if (!existing) return
-  writeListCache(existing.filter((e) => e.media.id !== mediaId))
+  writeListCache(existing.filter((e) => e.media.id !== mediaId), parsedList?.value.at)
 }
 
 /** Sync peek for Home first paint (avoids empty rails while network runs). */
@@ -229,17 +257,67 @@ export async function fetchViewer(): Promise<ViewerProfile | null> {
   return data.Viewer
 }
 
+/** When the saved list was last read from AniList. */
+export function viewerListAge(now = Date.now()): number {
+  return readListCache({ allowStale: true }) && parsedList ? now - parsedList.value.at : Infinity
+}
+
+const ALL_STATUSES = ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED']
+let listRequest: { session: number; promise: Promise<MediaListEntry[]> } | null = null
+
 /** Pull anime list entries for the signed-in viewer. */
 export async function fetchViewerAnimeList(
-  statusIn: string[] = ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING'],
+  statusIn: string[] = ALL_STATUSES.filter((status) => status !== 'DROPPED'),
   opts?: { force?: boolean }
 ): Promise<MediaListEntry[]> {
+  const wanted = (entries: MediaListEntry[]) => entries.filter((entry) => statusIn.includes(entry.status))
   if (!opts?.force) {
     const cached = readListCache()
-    if (cached) return cached
+    if (cached) return wanted(cached)
   }
-
+  // Home, Search and Settings can all ask at once. They share one download of the whole list,
+  // because the saved copy has to hold every status for the next reader.
   const session = signOutCount('anilist')
+  if (listRequest?.session !== session) {
+    const promise = loadViewerAnimeList(opts).finally(() => {
+      if (listRequest?.promise === promise) listRequest = null
+    })
+    listRequest = { session, promise }
+  }
+  return wanted(await listRequest.promise)
+}
+
+/** Relations are most of a list's size, so they are read only for titles that feed the Home rail. */
+async function addRelations(entries: MediaListEntry[], session: number): Promise<void> {
+  const wanted = [...entries]
+    .sort((a, b) => Number(isWatching(b)) - Number(isWatching(a)) || b.updatedAt - a.updatedAt)
+    .slice(0, 50)
+    .map((entry) => entry.media.id)
+  if (!wanted.length) return
+  const data = await authedQuery<{ Page?: { media?: Array<Pick<AnimeMedia, 'id' | 'relations'>> } }>(
+    `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) { id ${LIST_RELATIONS} } } }`,
+    { ids: wanted }
+  )
+  const found = new Map((data.Page?.media ?? []).map((media) => [media.id, media.relations]))
+  const saved = readListCache({ allowStale: true })
+  if (!saved || !found.size || signOutCount('anilist') !== session) return
+  writeListCache(
+    saved.map((entry) => found.has(entry.media.id)
+      ? { ...entry, media: { ...entry.media, relations: found.get(entry.media.id) } }
+      : entry),
+    parsedList?.value.at
+  )
+  window.dispatchEvent(new Event(LIST_RELATIONS_EVENT))
+}
+
+/** Sent when prequels and sequels have been added to the saved list. */
+export const LIST_RELATIONS_EVENT = 'saizen:list-relations'
+
+const isWatching = (entry: MediaListEntry) => entry.status === 'CURRENT' || entry.status === 'REPEATING'
+
+async function loadViewerAnimeList(opts?: { force?: boolean }): Promise<MediaListEntry[]> {
+  const session = signOutCount('anilist')
+  const start = editCount
   try {
     let userId = readCachedViewerId()
     if (userId == null) {
@@ -275,16 +353,17 @@ export async function fetchViewerAnimeList(
             repeat
             updatedAt
             media {
-              ${LIST_MEDIA}
+              ${LIST_FIELDS}
             }
           }
         }
       }
     }
   `,
-      { userId, status_in: statusIn }
+      { userId, status_in: ALL_STATUSES }
     )
 
+    const known = new Map((readListCache({ allowStale: true }) ?? []).map((entry) => [entry.media.id, entry.media.relations]))
     const out: MediaListEntry[] = []
     const seen = new Set<number>()
     for (const list of data.MediaListCollection?.lists ?? []) {
@@ -300,13 +379,16 @@ export async function fetchViewerAnimeList(
             score: entry.score,
             repeat: entry.repeat,
             updatedAt: entry.updatedAt,
-            media: entry.media
+            media: { ...entry.media, relations: known.get(entry.media.id) }
           })
         )
       }
     }
-    if (signOutCount('anilist') === session) writeListCache(out)
-    return out
+    if (signOutCount('anilist') !== session) return out
+    const current = withEditsSince(out, start)
+    writeListCache(current)
+    void addRelations(current, session).catch(() => {})
+    return current
   } catch (e) {
     // Cached viewer id may be wrong after account switch — clear and retry once via Viewer.
     if (readCachedViewerId() != null && !opts?.force) {

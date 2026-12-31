@@ -1,7 +1,33 @@
-import { saizenFetchJson } from '@/lib/extensions/fetch'
+import { saizenFetch, saizenFetchJson } from '@/lib/extensions/fetch'
 
 const malToAni = new Map<number, number | null>()
 const aniToMal = new Map<number, number | null>()
+
+/** Matches found before, so a refresh only looks up titles that are new to the list. */
+const SAVED_KEY = 'saizen:mal-anilist-ids'
+let loaded = false
+
+function loadSaved() {
+  if (loaded || typeof window === 'undefined') return
+  loaded = true
+  try {
+    for (const [mal, ani] of JSON.parse(localStorage.getItem(SAVED_KEY) || '[]') as Array<[number, number]>) {
+      if (!malToAni.has(mal)) malToAni.set(mal, ani)
+      if (!aniToMal.has(ani)) aniToMal.set(ani, mal)
+    }
+  } catch {
+    /* start empty */
+  }
+}
+
+function save() {
+  try {
+    const known = [...malToAni].filter((pair) => pair[1])
+    localStorage.setItem(SAVED_KEY, JSON.stringify(known.slice(-5000)))
+  } catch {
+    /* quota */
+  }
+}
 
 type ArmIds = {
   anilist?: number | null
@@ -24,6 +50,7 @@ async function armLookup(
 /** Resolve MAL → AniList id (null if unknown). */
 export async function malToAnilistId(malId: number): Promise<number | null> {
   if (!malId) return null
+  loadSaved()
   if (malToAni.has(malId)) return malToAni.get(malId) ?? null
   const arm = await armLookup('myanimelist', malId)
   const ani = arm?.anilist && arm.anilist > 0 ? arm.anilist : null
@@ -60,18 +87,33 @@ export async function canonicalMediaId(malId: number, knownAni?: number | null):
 export async function mapMalIdsToCanonical(
   malIds: number[]
 ): Promise<Map<number, number>> {
-  const out = new Map<number, number>()
+  loadSaved()
   const unique = [...new Set(malIds.filter((id) => id > 0))]
-  // Bound concurrency so ARM + Jikan don't stampede.
-  const concurrency = 4
-  let i = 0
-  async function worker() {
-    while (i < unique.length) {
-      const idx = i++
-      const mal = unique[idx]!
-      out.set(mal, await canonicalMediaId(mal))
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, () => worker()))
-  return out
+  const missing = unique.filter((id) => !malToAni.has(id))
+  const chunks: number[][] = []
+  for (let i = 0; i < missing.length; i += 100) chunks.push(missing.slice(i, i + 100))
+  // One request per 100 titles. Asking for them one at a time took minutes on a long list.
+  const results = await Promise.all(chunks.map((ids) => armLookupMany(ids).catch(() => null)))
+  results.forEach((rows, index) => {
+    if (!rows) return
+    chunks[index]!.forEach((mal, at) => {
+      const row = rows[at]
+      const ani = row?.myanimelist === mal && row.anilist && row.anilist > 0 ? row.anilist : null
+      malToAni.set(mal, ani)
+      if (ani) aniToMal.set(ani, mal)
+    })
+  })
+  if (missing.length) save()
+  return new Map(unique.map((mal) => [mal, malToAni.get(mal) ?? mal]))
+}
+
+/** Up to 100 MAL ids at once. The answer keeps the order of the question. */
+async function armLookupMany(malIds: number[]): Promise<Array<ArmIds | null>> {
+  const res = await saizenFetch('https://arm.haglund.dev/api/v2/ids?include=anilist,myanimelist', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(malIds.map((myanimelist) => ({ myanimelist })))
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return (await res.json()) as Array<ArmIds | null>
 }

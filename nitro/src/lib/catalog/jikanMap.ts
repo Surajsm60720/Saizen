@@ -8,7 +8,7 @@ import type {
   AniStaff,
   AniSeason
 } from '@/lib/anilist/client'
-import { canonicalMediaId } from './idMap'
+import { canonicalMediaId, mapMalIdsToCanonical } from './idMap'
 
 type JikanImages = {
   jpg?: { image_url?: string; large_image_url?: string; small_image_url?: string }
@@ -201,6 +201,8 @@ async function mapRelations(
   relations: NonNullable<JikanAnime['relations']>
 ): Promise<AnimeRelationEdge[]> {
   const edges: AnimeRelationEdge[] = []
+  await mapMalIdsToCanonical(relations.flatMap((block) =>
+    (block.entry ?? []).filter((entry) => entry.type?.toLowerCase() === 'anime').map((entry) => entry.mal_id)))
   for (const block of relations) {
     const rel = relationType(block.relation)
     for (const entry of block.entry ?? []) {

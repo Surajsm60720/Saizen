@@ -58,14 +58,17 @@ export async function refreshLists(): Promise<RefreshFailure[]> {
       failed.push(provider)
     }
   }
-  await attempt('anilist', async () => {
-    // The list loader falls back to a saved copy, so check the session first.
-    if (!(await fetchViewer())) throw new Error('AniList session missing')
-    await fetchViewerAnimeList(undefined, { force: true })
-  })
-  await attempt('mal', () => fetchMalAnimeList({ force: true }))
-  await refreshHomePersonalization({ force: false }).catch(() => {})
-  await flushPendingListSync()
+  await Promise.all([
+    attempt('anilist', async () => {
+      // The list loader falls back to a saved copy, so check the session as well.
+      const [viewer] = await Promise.all([fetchViewer(), fetchViewerAnimeList(undefined, { force: true })])
+      if (!viewer) throw new Error('AniList session missing')
+    }),
+    attempt('mal', () => fetchMalAnimeList({ force: true })),
+  ])
+  // The lists are up to date here. Home's extras and waiting progress follow on their own.
+  void refreshHomePersonalization({ force: false }).catch(() => {})
+  void flushPendingListSync()
   const after = await readAccounts()
   return failed.map((provider) => ({ provider, signedOut: after[provider] !== 'signedIn' }))
 }

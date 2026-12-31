@@ -7,6 +7,7 @@ import {
   peekViewerListCache,
   type AnimeMedia
 } from '@/lib/anilist'
+import { LIST_RELATIONS_EVENT, viewerListAge } from '@/lib/anilist/viewer'
 import { dropIdsFromListEntries } from '@/lib/watch/continueReconcile'
 import { isAnilistConnected, isMalConnected } from '@/lib/auth/tokens'
 import { whenBridgeReady } from '@/lib/native/ready'
@@ -24,6 +25,7 @@ export type HomePersonalizationResult = {
 
 let inflight: Promise<HomePersonalizationResult> | null = null
 let inflightForce = false
+let listening = false
 
 function emptyResult(anilistOn: boolean): HomePersonalizationResult {
   return {
@@ -43,8 +45,10 @@ function resultFromEntries(
   const cont = mergeContinueWatching(continueEntriesFromList(entries), {
     dropIds: dropIdsFromListEntries(entries)
   })
-  const related = derivePrequelsSequels(entries)
-  const topGenres = deriveTopGenres(entries, 3)
+  // A dropped title says nothing about what to watch next.
+  const kept = entries.filter((entry) => entry.status !== 'DROPPED')
+  const related = derivePrequelsSequels(kept)
+  const topGenres = deriveTopGenres(kept, 3)
   return {
     anilistOn: listOn,
     continueWatching: cont,
@@ -115,7 +119,7 @@ async function loadPersonalization(force: boolean): Promise<HomePersonalizationR
   }
 
   const entries = await fetchViewerAnimeList(
-    ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED'],
+    ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'DROPPED'],
     { force }
   )
   const base = resultFromEntries(entries, undefined, true)
@@ -144,6 +148,12 @@ export async function refreshHomePersonalization(opts?: {
   force?: boolean
 }): Promise<HomePersonalizationResult> {
   const force = opts?.force ?? false
+  if (!listening && typeof window !== 'undefined') {
+    listening = true
+    window.addEventListener(LIST_RELATIONS_EVENT, () => {
+      void refreshHomePersonalization({ force: false }).catch(() => {})
+    })
+  }
   if (inflight) {
     if (!force || inflightForce) return inflight
     try {
@@ -166,7 +176,7 @@ export async function refreshHomePersonalization(opts?: {
  */
 export async function refreshHomePersonalizationSWR(): Promise<HomePersonalizationResult> {
   const soft = await refreshHomePersonalization({ force: false })
-  if (soft.anilistOn) {
+  if (soft.anilistOn && viewerListAge() > 2 * 60 * 1000) {
     void refreshHomePersonalization({ force: true }).catch((e) => {
       console.warn('[saizen] list background refresh failed', e)
     })
