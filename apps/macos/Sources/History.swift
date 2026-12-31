@@ -68,6 +68,16 @@ final class History {
         sync()
     }
 
+    func refreshAnime(_ fresh: Anime) {
+        var changed = false
+        for i in entries.indices where entries[i].anime.matches(fresh) {
+            entries[i] = Checkpoint(anime: fresh, episode: entries[i].episode,
+                                    position: entries[i].position, duration: entries[i].duration)
+            changed = true
+        }
+        if changed { save() }
+    }
+
     private func update(_ value: Checkpoint, completed: Bool) {
         let point = makePoint(value, completed: completed)
         if !value.anime.isRestricted && value.id > 0 { points[value.id] = point }

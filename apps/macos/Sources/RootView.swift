@@ -77,9 +77,21 @@ struct RootView: View {
                         try? await Task.sleep(for: .seconds(3))
                         if !Task.isCancelled { library.downloads.notice = nil }
                     }
+            } else if let notice = library.playbackNotice {
+                Label(notice, systemImage: "clock")
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .modifier(GlassChrome())
+                    .padding(.bottom, 32)
+                    .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(3))
+                        if !Task.isCancelled { library.playbackNotice = nil }
+                    }
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: library.downloads.notice)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: library.playbackNotice)
         .font(.ui(14))
         .foregroundStyle(.white)
         .alert("Choose a module to watch", isPresented: Binding(
@@ -387,16 +399,17 @@ struct WideCard: View {
 struct WatchButton: View {
     let library: Library
     let anime: Anime
+    var fallbackCount: Int? = nil
     var fill = false
 
     var body: some View {
-        let title = library.resumeEpisode(anime).map { "Continue EP \($0)" } ?? "Watch"
+        let state = library.watchState(for: anime, fallbackCount: fallbackCount)
         Button { library.watch(anime) } label: {
-            Label(title, systemImage: "play.fill").frame(maxWidth: fill ? .infinity : nil).frame(minWidth: 132)
+            Label(state.label, systemImage: state.symbol).frame(maxWidth: fill ? .infinity : nil).frame(minWidth: 132)
         }
         .buttonStyle(PrimaryButtonStyle())
-        .disabled(anime.episodeCount == 0)
-        .accessibilityLabel(title)
+        .disabled(state.playableEpisode == nil)
+        .accessibilityLabel(state.label)
     }
 }
 

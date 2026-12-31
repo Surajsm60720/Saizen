@@ -62,12 +62,15 @@ final class Trackers {
                 let main_picture: Picture?
                 let num_episodes: Int?
                 let nsfw: String?
+                let status: String?
                 var anime: Anime? {
                     guard id > 0, nsfw == "white" else { return nil }
                     return Anime(id: -id, idMal: id, isAdult: false,
                                  title: .init(english: nil, romaji: title, native: nil),
                                  coverImage: .init(large: main_picture?.medium, extraLarge: main_picture?.large),
-                                 bannerImage: nil, format: nil, seasonYear: nil, averageScore: nil,
+                                 bannerImage: nil, format: nil, seasonYear: nil,
+                                 status: Anime.normalizeMALStatus(status),
+                                 averageScore: nil,
                                  episodes: num_episodes.flatMap { $0 > 0 ? $0 : nil }, genres: [], synonyms: [],
                                  nextAiringEpisode: nil, description: nil)
                 }
@@ -153,6 +156,11 @@ final class Trackers {
     }
 
     func contains(_ anime: Anime) -> Bool { entry(anime) != nil }
+
+    func activeProgress(_ anime: Anime) -> Int {
+        let rows = [aniEntries[anime.id], anime.idMal.flatMap { malEntries[$0] }].compactMap { $0 }
+        return rows.filter { $0.status == .current || $0.status == .repeating }.map(\.progress).max() ?? 0
+    }
 
     func nextEpisode(_ anime: Anime) -> Int? {
         let rows = [aniEntries[anime.id], anime.idMal.flatMap { malEntries[$0] }].compactMap { $0 }
@@ -307,7 +315,7 @@ final class Trackers {
         var rows: [MAL.Row] = []
         var offset = 0
         while true {
-            let path = "/users/@me/animelist?fields=list_status,num_episodes,nsfw,main_picture&sort=list_updated_at&limit=500&offset=\(offset)"
+            let path = "/users/@me/animelist?fields=list_status,num_episodes,nsfw,main_picture,status&sort=list_updated_at&limit=500&offset=\(offset)"
             let result = try JSONDecoder().decode(MAL.self, from: await request(.mal, path: path, method: "GET"))
             rows += result.data
             guard result.paging.next != nil, !result.data.isEmpty else { break }

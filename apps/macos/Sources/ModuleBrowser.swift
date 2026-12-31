@@ -40,7 +40,12 @@ struct ModuleBrowser: View {
 
     @Bindable var modules: Modules
     @Environment(Appearance.self) private var appearance
-    @State private var tab = Tab.installed
+    @State private var tab: Tab
+
+    init(modules: Modules, initialTab: Tab = .installed) {
+        self.modules = modules
+        self._tab = State(initialValue: initialTab)
+    }
     @State private var filter = ""
     @State private var enabledOnly = false
     @State private var workingOnly = false

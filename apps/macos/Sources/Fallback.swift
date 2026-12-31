@@ -38,10 +38,16 @@ enum Fallback {
                          title: .init(english: title_english, romaji: title, native: title_japanese),
                          coverImage: .init(large: images.jpg?.image_url, extraLarge: images.jpg?.large_image_url),
                          bannerImage: nil, format: type, seasonYear: year, season: season?.uppercased(),
+                         status: Anime.normalizeMALStatus(status),
                          averageScore: score.map { Int($0 * 10) },
                          episodes: episodes, genres: genres.map(\.name), synonyms: title_synonyms ?? [],
                          nextAiringEpisode: nil, description: synopsis)
         }
+    }
+
+    static func decodeResponse(_ data: Data) throws -> (items: [Anime], more: Bool) {
+        let result = try JSONDecoder().decode(Response.self, from: data)
+        return (result.data.compactMap(\.anime), result.pagination?.has_next_page == true)
     }
 
     static func matchesClientFilters(_ anime: Anime, filters: SearchFilters) -> Bool {

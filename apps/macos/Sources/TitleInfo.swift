@@ -57,7 +57,7 @@ struct TitleInfo: Codable {
               edges { role node { \(person) } voiceActors(language:JAPANESE) { \(person) } }
             }
             staff(perPage:25,sort:[RELEVANCE,ID]) { edges { role node { \(person) } } }
-            relations { edges { relationType node { \(Catalog.fields) season status isAdult } } }
+            relations { edges { relationType node { \(Catalog.fields) season isAdult } } }
             recommendations(perPage:12) { nodes { mediaRecommendation { \(Catalog.fields) isAdult } } }
           }
         }
@@ -75,7 +75,7 @@ struct TitleInfo: Codable {
         let query = """
         query($id:Int) {
           Media(id:$id,type:ANIME,isAdult:false) {
-            relations { edges { relationType node { \(Catalog.fields) season status isAdult } } }
+            relations { edges { relationType node { \(Catalog.fields) season isAdult } } }
           }
         }
         """

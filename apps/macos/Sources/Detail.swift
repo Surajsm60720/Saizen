@@ -11,6 +11,7 @@ struct Detail: View {
     @State private var batch = false
     @State private var sourceEpisode: Int?
     @State private var info: TitleInfo?
+    @State private var liveAnime: Anime?
     @State private var episodeInfo: EpisodeInfo?
     @State private var franchise: [Anime] = []
     @State private var themes: ThemeNames.Themes?
@@ -20,12 +21,20 @@ struct Detail: View {
     @State private var detailsFailed = false
     @State private var retry = 0
 
+    private var currentAnime: Anime {
+        var resolved = liveAnime ?? anime
+        if resolved.status == nil, let status = info?.status {
+            resolved.status = status
+        }
+        return resolved
+    }
+
     private var availableCount: Int? {
-        anime.episodeCount ?? episodeInfo?.episodeCount
+        currentAnime.airedCount(fallbackCount: episodeInfo?.episodeCount)
     }
 
     private var count: Int? {
-        let total = anime.episodes ?? episodeInfo?.episodeCount
+        let total = currentAnime.episodes ?? episodeInfo?.episodeCount
         if let total, let avail = availableCount { return max(total, avail) }
         return total ?? availableCount
     }
@@ -71,7 +80,13 @@ struct Detail: View {
                 if themes == nil { themes = cached.themes }
             }
             if !library.incognito && !anime.isRestricted {
-                OfflineDownloadMeta.saveTitle(anime)
+                OfflineDownloadMeta.saveTitle(currentAnime)
+            }
+            if anime.status == nil || anime.nextAiringEpisode != nil || anime.status == "RELEASING" || anime.status == "NOT_YET_RELEASED" {
+                if let fresh = try? await library.fetchTitleByID(anime.id), !Task.isCancelled {
+                    liveAnime = fresh
+                    library.updateCachedTitle(fresh)
+                }
             }
             do {
                 let loaded = try await TitleInfo.load(anime.id)
@@ -119,9 +134,9 @@ struct Detail: View {
         .sheet(isPresented: $editing) {
             ListEntrySheet(library: library, anime: anime, entry: library.trackers.entry(anime) ?? ListEntry())
         }
-        .sheet(isPresented: $batch) { BatchSave(library: library, anime: anime, count: availableCount ?? 0) }
+        .sheet(isPresented: $batch) { BatchSave(library: library, anime: currentAnime, count: availableCount ?? 0) }
         .sheet(isPresented: Binding(get: { sourceEpisode != nil }, set: { if !$0 { sourceEpisode = nil } })) {
-            if let sourceEpisode { SourcePicker(library: library, anime: anime, episode: sourceEpisode) }
+            if let sourceEpisode { SourcePicker(library: library, anime: currentAnime, episode: sourceEpisode) }
         }
     }
 
@@ -165,22 +180,21 @@ struct Detail: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 10) {
-            WatchButton(library: library, anime: anime, fill: true)
+        let watchState = library.watchState(for: currentAnime, fallbackCount: episodeInfo?.episodeCount)
+        return HStack(spacing: 10) {
+            WatchButton(library: library, anime: currentAnime, fallbackCount: episodeInfo?.episodeCount, fill: true)
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Watch (⌘↩)")
                 .frame(minWidth: 200, maxWidth: 340)
             Button {
-                if let ep = library.resumeEpisode(anime), anime.isEpisodeAired(ep, fallbackCount: episodeInfo?.episodeCount) {
+                if let ep = watchState.playableEpisode {
                     sourceEpisode = ep
-                } else if anime.isEpisodeAired(1, fallbackCount: episodeInfo?.episodeCount) {
-                    sourceEpisode = 1
                 }
             } label: {
                 Image(systemName: "list.bullet")
             }
             .buttonStyle(RoundIconButtonStyle())
-            .disabled(availableCount == 0)
+            .disabled(watchState.playableEpisode == nil)
             .help("Choose source")
             .accessibilityLabel("Choose source")
             if let availableCount, availableCount > 0 {
@@ -263,11 +277,11 @@ struct Detail: View {
         let job = library.downloads.visible(incognito: library.incognito).first { $0.mediaId == anime.id && $0.episode == number }
         let watched = library.activeHistory.watched[anime.id]?.contains(number) == true ||
             (!library.incognito && (library.trackers.entry(anime)?.progress ?? 0) >= number)
-        let unreleased = !anime.isEpisodeAired(number, fallbackCount: episodeInfo?.episodeCount)
+        let unreleased = !currentAnime.isEpisodeAired(number, fallbackCount: episodeInfo?.episodeCount)
         var status: String?
         var tint: Color?
         if unreleased {
-            status = anime.airDateLabel(for: number)
+            status = currentAnime.airDateLabel(for: number)
         } else if let job {
             status = job.status == "completed" ? "Saved" : "In queue"
         } else if progress?.episode == number, let progress {
@@ -284,7 +298,7 @@ struct Detail: View {
         return HStack(spacing: 4) {
             ListRow(title: title, subtitle: subtitle, subtitleTint: tint, showsSeparator: false) {
                 guard !unreleased else { return }
-                library.watch(anime, episode: number)
+                library.watch(currentAnime, episode: number)
             } leading: {
                 Artwork(url: meta?.image ?? anime.bannerImage ?? anime.coverImage.large)
                     .frame(width: 128, height: 72)
@@ -326,11 +340,11 @@ struct Detail: View {
     }
 
     @ViewBuilder private func episodeMenu(_ number: Int, job: SaizenDownloadRecord?, watched: Bool) -> some View {
-        Button("Play") { library.watch(anime, episode: number) }
+        Button("Play") { library.watch(currentAnime, episode: number) }
         Button("Choose source") { sourceEpisode = number }
-        Button("Save episode") { library.downloads.save(anime, episodes: [number], incognito: library.incognito) }
+        Button("Save episode") { library.downloads.save(currentAnime, episodes: [number], incognito: library.incognito) }
             .disabled(job != nil || library.downloads.resolving)
-        Button("Mark watched") { library.activeHistory.markWatched(anime, episode: number) }.disabled(watched)
+        Button("Mark watched") { library.activeHistory.markWatched(currentAnime, episode: number) }.disabled(watched)
     }
 
     // MARK: About

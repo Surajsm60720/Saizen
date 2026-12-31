@@ -33,6 +33,20 @@ final class LiveChecks: XCTestCase {
         XCTAssertTrue(matched.contains { $0.id == anime.id })
         let seasonal = try await Catalog.fetch(.seasonal)
         XCTAssertFalse(seasonal.isEmpty)
+
+        // Live check for an upcoming title discovered at runtime.
+        var upcomingFilters = SearchFilters()
+        upcomingFilters.status = "NOT_YET_RELEASED"
+        upcomingFilters.sort = "POPULARITY_DESC"
+        let upcomingPage = try await Catalog.searchPage(term: "", filters: upcomingFilters, page: 1)
+        let upcoming = try XCTUnwrap(upcomingPage.items.first, "Expected at least one upcoming title from AniList")
+        XCTAssertEqual(upcoming.status, "NOT_YET_RELEASED")
+        XCTAssertEqual(upcoming.episodeCount, 0)
+        XCTAssertFalse(upcoming.isEpisodeAired(1))
+        let upcomingByID = try await Catalog.byID(upcoming.id)
+        XCTAssertEqual(upcomingByID.status, "NOT_YET_RELEASED")
+        XCTAssertEqual(upcomingByID.episodeCount, 0)
+        XCTAssertFalse(upcomingByID.isEpisodeAired(1))
     }
 
     /// Test all, on two sources installed only for this check in the tests' own sandbox.

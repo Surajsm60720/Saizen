@@ -42,6 +42,19 @@ struct Anime: Identifiable, Codable, Hashable {
               genres: [], synonyms: [], nextAiringEpisode: nil, description: nil)
     }
 
+    static func normalizeMALStatus(_ raw: String?) -> String? {
+        guard let key = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().replacingOccurrences(of: " ", with: "_") else { return nil }
+        switch key {
+        case "finished_airing", "finished", "complete": return "FINISHED"
+        case "currently_airing", "releasing", "airing": return "RELEASING"
+        case "not_yet_aired", "not_yet_released", "upcoming": return "NOT_YET_RELEASED"
+        case "cancelled": return "CANCELLED"
+        case "hiatus": return "HIATUS"
+        default: return nil
+        }
+    }
+
     var isSourceMaterial: Bool { ["MANGA", "NOVEL", "ONE_SHOT"].contains(format ?? "") }
     func matches(_ other: Anime) -> Bool {
         id == other.id || (idMal != nil && idMal == other.idMal)
@@ -53,14 +66,23 @@ struct Anime: Identifiable, Codable, Hashable {
     }
 
     var episodeCount: Int? {
+        airedCount(fallbackCount: nil)
+    }
+
+    func airedCount(fallbackCount: Int? = nil) -> Int? {
         if status == "NOT_YET_RELEASED" { return 0 }
-        guard let upcoming = nextAiringEpisode else { return episodes }
-        return max(0, min(episodes ?? upcoming.episode, upcoming.episode - 1))
+        if let upcoming = nextAiringEpisode {
+            return max(0, min(episodes ?? upcoming.episode, upcoming.episode - 1))
+        }
+        if status == "RELEASING", let fallbackCount {
+            return episodes.map { min($0, fallbackCount) } ?? fallbackCount
+        }
+        return episodes ?? fallbackCount
     }
 
     func isEpisodeAired(_ number: Int, fallbackCount: Int? = nil) -> Bool {
         guard number > 0 else { return false }
-        guard let aired = episodeCount ?? fallbackCount else { return true }
+        guard let aired = airedCount(fallbackCount: fallbackCount) else { return true }
         return number <= aired
     }
 
@@ -118,7 +140,7 @@ enum Catalog {
 
     static let fields = """
     id idMal title { english romaji native } coverImage { large extraLarge } bannerImage
-    format seasonYear averageScore episodes genres synonyms description(asHtml: false)
+    format seasonYear status averageScore episodes genres synonyms description(asHtml: false)
     nextAiringEpisode { airingAt episode }
     """
 
@@ -233,7 +255,7 @@ enum Catalog {
               relations {
                 edges {
                   relationType
-                  node { \(fields) isAdult status }
+                  node { \(fields) isAdult }
                 }
               }
             }
@@ -283,7 +305,7 @@ enum Catalog {
         query ($start: Int, $end: Int, $page: Int) {
           Page(page: $page, perPage: 50) {
             airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
-              id episode airingAt media { \(fields) isAdult season status }
+              id episode airingAt media { \(fields) isAdult season }
             }
           }
         }
@@ -298,6 +320,11 @@ enum Catalog {
             if data.airingSchedules.count < 50 { return slots }
             page += 1
         }
+    }
+
+    static func decodeMediaPage(_ data: Data) throws -> [Anime] {
+        let response = try JSONDecoder().decode(Result<Page<MediaPage>>.self, from: data)
+        return response.data.Page.media.filter { !$0.isRestricted }
     }
 
     private static func pageRequest<T: Decodable>(query: String, variables: [String: Any]) async throws -> T {

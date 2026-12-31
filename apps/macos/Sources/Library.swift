@@ -141,7 +141,34 @@ final class Library {
         return Array(items.prefix(24))
     }
 
-    func resumeEpisode(_ anime: Anime) -> Int? {
+    enum WatchState: Equatable {
+        case play(episode: Int, label: String)
+        case caughtUp(label: String)
+        case unreleased(label: String)
+
+        var playableEpisode: Int? {
+            if case .play(let ep, _) = self { return ep }
+            return nil
+        }
+
+        var label: String {
+            switch self {
+            case .play(_, let label), .caughtUp(let label), .unreleased(let label): return label
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .play: return "play.fill"
+            case .caughtUp, .unreleased: return "clock"
+            }
+        }
+    }
+
+    var playbackNotice: String?
+    var fetchTitleByID: (Int) async throws -> Anime = { try await Catalog.byID($0) }
+
+    func resumeEpisode(_ anime: Anime, fallbackCount: Int? = nil) -> Int? {
         let local = activeHistory.checkpoint(for: anime)?.episode
         let candidate: Int?
         if !incognito, let remote = trackers.nextEpisode(anime) {
@@ -149,8 +176,55 @@ final class Library {
         } else {
             candidate = local
         }
-        guard let candidate, anime.isEpisodeAired(candidate) else { return nil }
+        guard let candidate, anime.isEpisodeAired(candidate, fallbackCount: fallbackCount) else { return nil }
         return candidate
+    }
+
+    private func hasUpcomingEpisodes(_ anime: Anime, airedCount: Int) -> Bool {
+        if let next = anime.nextAiringEpisode, next.episode > airedCount { return true }
+        if anime.status == "RELEASING" {
+            if let total = anime.episodes { return airedCount < total }
+            return true
+        }
+        if let total = anime.episodes, airedCount < total { return true }
+        return false
+    }
+
+    private func isCaughtUp(_ anime: Anime, airedCount: Int) -> Bool {
+        guard airedCount > 0, hasUpcomingEpisodes(anime, airedCount: airedCount) else { return false }
+        let localWatchedMax = activeHistory.watched[anime.id]?.max() ?? 0
+        let remoteProgress = incognito ? 0 : trackers.activeProgress(anime)
+        return max(localWatchedMax, remoteProgress) >= airedCount
+    }
+
+    func watchState(for anime: Anime, fallbackCount: Int? = nil) -> WatchState {
+        let airedCount = anime.airedCount(fallbackCount: fallbackCount)
+        if airedCount == 0 {
+            let label = anime.nextAiringEpisode?.episode == 1 ? anime.airDateLabel(for: 1) : "Not aired yet"
+            return .unreleased(label: label)
+        }
+        if let resume = resumeEpisode(anime, fallbackCount: fallbackCount) {
+            return .play(episode: resume, label: "Continue EP \(resume)")
+        }
+        if let airedCount, isCaughtUp(anime, airedCount: airedCount) {
+            let nextEp = airedCount + 1
+            let label: String
+            if let next = anime.nextAiringEpisode, next.episode == nextEp {
+                label = anime.airDateLabel(for: nextEp)
+            } else {
+                label = "Caught up"
+            }
+            return .caughtUp(label: label)
+        }
+        return .play(episode: 1, label: "Watch")
+    }
+
+    func updateCachedTitle(_ fresh: Anime) {
+        if detail?.id == fresh.id { detail = fresh }
+        activeHistory.refreshAnime(fresh)
+        if !incognito && !fresh.isRestricted {
+            OfflineDownloadMeta.saveTitle(fresh)
+        }
     }
     let modules = Modules()
     let adultModules = Modules(adult: true)
@@ -268,8 +342,45 @@ final class Library {
 
     func watch(_ anime: Anime, episode: Int? = nil, source: StreamCandidate? = nil) {
         guard !anime.isSourceMaterial && !anime.isRestricted else { return }
-        let number = episode ?? resumeEpisode(anime) ?? 1
-        guard anime.isEpisodeAired(number) else { return }
+        let number: Int
+        if let episode {
+            number = episode
+        } else {
+            switch watchState(for: anime) {
+            case .play(let ep, _):
+                number = ep
+            case .caughtUp(let label), .unreleased(let label):
+                playbackNotice = label
+                return
+            }
+        }
+        if !anime.isEpisodeAired(number) {
+            guard anime.id > 0 else {
+                playbackNotice = "Episode \(number): \(anime.airDateLabel(for: number))"
+                return
+            }
+            Task { @MainActor in
+                await refreshAndWatch(anime, episode: number, source: source)
+            }
+            return
+        }
+        startPlayback(anime, episode: number, source: source)
+    }
+
+    func refreshAndWatch(_ anime: Anime, episode number: Int, source: StreamCandidate? = nil) async {
+        if let fresh = try? await fetchTitleByID(anime.id) {
+            updateCachedTitle(fresh)
+            if fresh.isEpisodeAired(number) {
+                startPlayback(fresh, episode: number, source: source)
+                return
+            }
+            playbackNotice = "Episode \(number): \(fresh.airDateLabel(for: number))"
+            return
+        }
+        playbackNotice = "Episode \(number): \(anime.airDateLabel(for: number))"
+    }
+
+    private func startPlayback(_ anime: Anime, episode number: Int, source: StreamCandidate?) {
         detail = anime
         if source == nil, let job = downloads.saved(anime.id, number, incognito: incognito) {
             playSaved(job, anime: anime)
@@ -495,9 +606,13 @@ final class Modules {
     private(set) var checkedAt: Date?
     @ObservationIgnored private var testRun: Task<Void, Never>?
 
-    init(adult: Bool = false) {
+    init(adult: Bool = false, installed: [InstalledModule]? = nil) {
         self.adult = adult
-        refresh()
+        if let installed {
+            self.installed = installed
+        } else {
+            refresh()
+        }
     }
     private(set) var catalog: [ModuleCatalogEntry] = []
     var needsSource = false
