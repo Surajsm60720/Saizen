@@ -1,4 +1,4 @@
-import { useIncognitoMode, useWatchSettings } from '@/lib/app/hooks'
+import { useAuthStatus, useIncognitoMode, useWatchSettings } from '@/lib/app/hooks'
 import { setIncognitoMode } from '@/lib/privacy/incognito'
 import { APP_VERSION_LABEL } from '@/lib/version'
 import { setWatchSettings } from '@/lib/watch/settings'
@@ -9,10 +9,16 @@ export function Settings() {
   const nav = useNav()
   const watch = useWatchSettings()
   const incognito = useIncognitoMode()
+  const auth = useAuthStatus()
+  const accounts = [auth.anilist && 'AniList', auth.mal && 'MAL'].filter(Boolean).join(' · ') || 'Signed out'
   return (
     <Screen title="Settings" largeTitle={false}>
+      <Section>
+        <Row title="Accounts & sync" symbol="person.crop.circle" value={auth.ready ? accounts : undefined} chevron
+          onPress={() => nav.push('Accounts')} />
+      </Section>
       <Section header="Sources">
-        <Row title="Modules" symbol="puzzlepiece.extension" onPress={() => nav.push('Modules')} />
+        <Row title="Modules" symbol="puzzlepiece.extension" chevron onPress={() => nav.push('Modules')} />
       </Section>
       <Section header="Playback">
         <ToggleRow title="Autoplay next episode" value={watch.autoplayNext}

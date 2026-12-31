@@ -1,6 +1,7 @@
 import { displayTitle, type AnimeMedia } from '@/lib/anilist'
 import { useHome } from '@/lib/app/useHome'
 import { getPlaybackController } from '@/lib/app/playbackController'
+import { getWatchProgress } from '@/lib/watch/progress'
 import { openMedia, openSearch, useNav } from '@/nav/routes'
 import { Button, EmptyState, Hero, PosterCard, Rail, Screen, SectionHeader, Spinner, WideCard } from '@/ui'
 
@@ -36,10 +37,17 @@ export function Home() {
       )}
       {home.showContinue && home.continueWatching.length > 0 && <>
         <SectionHeader title={home.incognito ? 'This session' : 'Continue Watching'} />
-        <Rail height={180}>{home.continueWatching.map(item => (
-          <WideCard key={item.anilistId} title={item.title} uri={item.cover} subtitle={'Episode ' + item.episode}
-            onPress={() => void getPlaybackController().resume(item.anilistId, item.episode)} />
-        ))}</Rail>
+        <Rail height={204}>{home.continueWatching.map(item => {
+          const point = getWatchProgress(item.anilistId, item.episode)
+          const started = point && !point.completed && point.durationSec > 0 && point.positionSec > 0
+          const left = started ? Math.max(1, Math.ceil((point.durationSec - point.positionSec) / 60)) : 0
+          return (
+            <WideCard key={item.anilistId} title={item.title} uri={item.cover}
+              subtitle={['Episode ' + item.episode, started ? left + ' min left' : null].filter(Boolean).join(' · ')}
+              progress={started ? point.positionSec / point.durationSec : undefined}
+              onPress={() => void getPlaybackController().resume(item.anilistId, item.episode)} />
+          )
+        })}</Rail>
       </>}
       {!home.incognito && shelf(home.genreRailTitle, home.genrePicks)}
       {!home.incognito && shelf('Prequels & sequels', home.related.map(item => item.media))}

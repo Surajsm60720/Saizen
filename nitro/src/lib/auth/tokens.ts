@@ -66,6 +66,11 @@ async function secureGet(key: string): Promise<string | null> {
   return null
 }
 
+/** Native code can write a new token straight to Keychain. Drop the copy held here so it gets read. */
+export function forgetCachedToken(key: (typeof LEGACY_TOKEN_KEYS)[number]): void {
+  memory.delete(key)
+}
+
 async function secureSet(key: string, value: string): Promise<void> {
   memory.set(key, value)
   scrubLegacyMirror(key)

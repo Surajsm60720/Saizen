@@ -1,8 +1,5 @@
+import { malAccessToken, refreshMalAccessToken } from '@/lib/auth/mal-sync'
 import { saizenFetch } from '@/lib/extensions/fetch'
-import { getMalToken } from '@/lib/auth/tokens'
-import { refreshNative } from '@/lib/native'
-import { whenBridgeReady } from '@/lib/native/ready'
-import { getOAuthCredentials } from '@/lib/auth/credentials'
 import type { MediaListEntry } from '@/lib/anilist/viewer'
 import type { AnimeMedia } from '@/lib/anilist/client'
 import { canonicalMediaId } from './idMap'
@@ -38,6 +35,15 @@ function readCache(allowStale = false): MediaListEntry[] | null {
   }
 }
 
+/** The last saved list, even when it is out of date. */
+export function peekMalListCache() {
+  return readCache(true)
+}
+
+export function clearMalListCache() {
+  storage()?.removeItem(MAL_LIST_CACHE_KEY)
+}
+
 function writeCache(entries: MediaListEntry[]) {
   const store = storage()
   if (!store) return
@@ -64,37 +70,6 @@ function malStatusToAni(status?: string | null, isRewatching?: boolean): string 
     default:
       return 'PLANNING'
   }
-}
-
-async function refreshMalAccessToken(): Promise<string | null> {
-  const existing = await getMalToken()
-  if (!existing?.refreshToken) return null
-  const { malClientId } = getOAuthCredentials()
-  if (!malClientId) return null
-  await whenBridgeReady()
-  const native = refreshNative()
-  if (native.isApp && native.refreshMalToken) {
-    try {
-      await native.refreshMalToken({
-        clientId: malClientId,
-        refreshToken: existing.refreshToken
-      })
-      const updated = await getMalToken()
-      return updated?.accessToken ?? null
-    } catch {
-      return null
-    }
-  }
-  return existing.accessToken
-}
-
-async function malAccess(): Promise<string | null> {
-  let token = await getMalToken()
-  if (!token?.accessToken) return null
-  if (token.expiresAt && token.expiresAt < Date.now() + 60_000) {
-    return (await refreshMalAccessToken()) ?? token.accessToken
-  }
-  return token.accessToken
 }
 
 type MalNode = {
@@ -135,7 +110,7 @@ export async function fetchMalAnimeList(opts?: {
     if (cached) return cached
   }
 
-  let access = await malAccess()
+  let access = await malAccessToken()
   if (!access) {
     return readCache(true) ?? []
   }
@@ -153,14 +128,14 @@ export async function fetchMalAnimeList(opts?: {
     )
     if (res.status === 401) {
       const refreshed = await refreshMalAccessToken()
-      if (!refreshed) break
+      if (!refreshed) throw new Error('MAL unauthorized')
       access = refreshed
       res = await malGet(
         `/users/@me/animelist?fields=${fields}&limit=${limit}&offset=${offset}&nsfw=true`,
         access
       )
     }
-    if (!res.ok) break
+    if (!res.ok) throw new Error(`MAL list HTTP ${res.status}`)
     const json = (await res.json()) as {
       data?: Array<{ node: MalNode; list_status?: MalNode['my_list_status'] }>
       paging?: { next?: string }
@@ -276,7 +251,7 @@ export async function fetchMalListEntry(
       (e) => e.media.id === mediaId || (idMal != null && e.media.idMal === idMal)
     ) ?? null
 
-  const access = await malAccess()
+  const access = await malAccessToken()
   if (!access) {
     return cached
       ? { status: 'unavailable', entry: cached }

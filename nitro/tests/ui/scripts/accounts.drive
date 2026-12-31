@@ -1,0 +1,44 @@
+# Opens each sign-in and the folder picker, then cancels. Never enters account details.
+launch
+tap More
+waitfor contains:"Accounts & sync" 10
+screenshot more
+tap contains:"Accounts & sync"
+waitfor "Sign in to AniList" 10
+assert contains:"Signed out"
+wait 1
+screenshot accounts
+tap "Sign in to MyAnimeList"
+waitfor Cancel 10
+wait 1
+screenshot mal-prompt
+tap Cancel
+waitfor "Sign in to MyAnimeList" 10
+assert-absent "Couldn’t sign in"
+tap "Sign in to AniList"
+waitfor Cancel 10
+tap Cancel
+waitfor "Sign in to AniList" 10
+assert-absent "Couldn’t sign in"
+# Sync with a folder on the simulator itself, then disconnect it
+tap "Choose folder"
+waitfor Browse 20
+wait 1
+tap Browse
+wait 2
+screenshot folder-picker
+tap contains:"On My iPhone"
+wait 2
+screenshot folder-chosen
+tap Open
+waitfor "Sync now" 15
+wait 3
+screenshot synced
+tap "Sync now"
+wait 2
+assert-absent "Couldn’t sync"
+tap "Disconnect folder"
+waitfor "Disconnect this folder?" 5
+screenshot disconnect
+tap exact:Disconnect
+waitfor "Choose folder" 10

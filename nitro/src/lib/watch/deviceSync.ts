@@ -73,14 +73,13 @@ export function recordRemoval(anilistId: number) {
   if (connected) void syncHistory().catch(() => {})
 }
 
-export async function chooseFolder() {
-  if (!available()) return
+/** Resolves to false when the picker is dismissed without a folder. */
+export async function chooseFolder(): Promise<boolean> {
   const choose = native().chooseSyncFolder
-  if (!choose) return
-  if ((await choose()).connected) {
-    localStorage.setItem('saizen:sync-connected', '1')
-    await syncHistory()
-  }
+  if (!available() || !choose || !(await choose()).connected) return false
+  localStorage.setItem('saizen:sync-connected', '1')
+  await syncHistory()
+  return true
 }
 
 export async function disconnectFolder() {

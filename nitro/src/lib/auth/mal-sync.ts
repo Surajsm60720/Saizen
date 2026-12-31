@@ -1,11 +1,21 @@
-import { clearMalToken, getMalToken, setMalToken } from './tokens'
+import { clearMalToken, forgetCachedToken, getMalToken, setMalToken } from './tokens'
 import { getOAuthCredentials } from './credentials'
 import type { AniListStatus } from './anilist-sync'
 import { saizenFetch } from '@/lib/extensions/fetch'
 import { refreshNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 
-async function refreshMalAccessToken(): Promise<string | null> {
+let refreshing: Promise<string | null> | null = null
+
+/** MAL replaces the refresh token on each use, so concurrent callers share one request. */
+export function refreshMalAccessToken(): Promise<string | null> {
+  refreshing ??= requestMalRefresh().finally(() => {
+    refreshing = null
+  })
+  return refreshing
+}
+
+async function requestMalRefresh(): Promise<string | null> {
   const existing = await getMalToken()
   if (!existing?.refreshToken) return null
 
@@ -23,6 +33,7 @@ async function refreshMalAccessToken(): Promise<string | null> {
         refreshToken: existing.refreshToken
       })
       // Native wrote Keychain; reload without tokens crossing the bridge resolve.
+      forgetCachedToken('mal')
       const updated = await getMalToken()
       return updated?.accessToken ?? null
     } catch (e) {
@@ -75,7 +86,7 @@ async function refreshMalAccessToken(): Promise<string | null> {
   return json.access_token
 }
 
-async function malAccessToken(): Promise<string | null> {
+export async function malAccessToken(): Promise<string | null> {
   let token = await getMalToken()
   if (!token?.accessToken) return null
   if (token.expiresAt && token.expiresAt < Date.now() + 60_000) {

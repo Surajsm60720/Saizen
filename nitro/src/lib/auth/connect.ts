@@ -5,6 +5,7 @@ import {
   clearViewerListCache,
   fetchViewerAnimeList
 } from '@/lib/anilist'
+import { clearMalListCache } from '@/lib/catalog/malList'
 import { flushPendingListSync } from '@/lib/watch/progress'
 import {
   ANILIST_REDIRECT_URI,
@@ -15,6 +16,7 @@ import {
 import {
   clearAnilistToken,
   clearMalToken,
+  forgetCachedToken,
   getAnilistToken,
   getMalToken,
   notifyAuthChanged
@@ -74,13 +76,14 @@ export async function connectAnilist(): Promise<void> {
   }
 
   // Token was written to Keychain by native — never returned over the bridge.
+  forgetCachedToken('anilist')
   const stored = await getAnilistToken()
   if (!stored?.accessToken) {
     throw new Error('AniList login did not persist to Keychain')
   }
+  clearViewerListCache()
   notifyAuthChanged()
 
-  clearViewerListCache()
   try {
     await fetchViewerAnimeList(
       ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING'],
@@ -95,8 +98,8 @@ export async function connectAnilist(): Promise<void> {
 }
 
 export async function disconnectAnilist(): Promise<void> {
-  await clearAnilistToken()
   clearViewerListCache()
+  await clearAnilistToken()
   try {
     const { refreshHomePersonalization } = await import('@/lib/home/personalize')
     await refreshHomePersonalization({ force: false })
@@ -168,6 +171,8 @@ export async function connectMal(): Promise<void> {
     throw new Error(msg)
   }
 
+  forgetCachedToken('mal')
+  clearMalListCache()
   const stored = await getMalToken()
   if (!stored?.accessToken) {
     throw new Error('MAL login did not persist to Keychain')
@@ -177,6 +182,7 @@ export async function connectMal(): Promise<void> {
 }
 
 export async function disconnectMal(): Promise<void> {
+  clearMalListCache()
   await clearMalToken()
 }
 

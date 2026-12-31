@@ -196,7 +196,7 @@ export function WideCard({
   width?: number | `${number}%`
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel={title} layout={{ width, flexShrink: 0 }}>
+    <Pressable onPress={onPress} accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')} layout={{ width, flexShrink: 0 }}>
       <View>
         <View>
           <RemoteImage uri={uri} recyclingKey={uri ?? undefined} layout={{ width: '100%', height: 150 }} radius={16} />
@@ -208,7 +208,7 @@ export function WideCard({
         </View>
         {title !== undefined && (
           <View layout={{ marginTop: 8 }}>
-            <Text variant="subhead" weight="semibold" numberOfLines={1}>{title}</Text>
+            <Text variant="subhead" weight="semibold" color="#ffffff" numberOfLines={1}>{title}</Text>
             {subtitle !== undefined && <Text variant="caption" numberOfLines={1}>{subtitle}</Text>}
           </View>
         )}
