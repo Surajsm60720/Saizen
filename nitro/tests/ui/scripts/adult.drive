@@ -1,0 +1,39 @@
+# Adult screens with the stand-in source from tests/ui/fixtures (see README). Leaves Adult Mode off.
+launch
+wait 2
+tap More
+waitfor contains:"Adult content" 10
+tap contains:"Adult content"
+waitfor "Adult Mode" 8
+screenshot adult-settings-off
+assert-absent contains:Fixture
+tap "Adult Mode"
+waitfor contains:Fixture 10
+screenshot adult-settings-on
+tap Adult
+waitfor "View episodes" 20
+wait 3
+screenshot adult-home
+tap "Search adult titles"
+waitfor "Browse by tag" 10
+screenshot adult-search
+tap "All tags"
+waitfor "Office Ladies" 8
+# Romance. The page under the sheet has the same chip, so this goes by position.
+tapxy 142 215
+screenshot adult-tags
+tap Apply
+waitfor Results 10
+wait 3
+screenshot adult-results
+tap "Slow Tide"
+waitfor "Play Episode 1" 10
+wait 2
+screenshot adult-title
+tap "Play Episode 4"
+waitfor "Couldn’t play this episode" 15
+screenshot adult-no-video
+tap OK
+back
+swipe left
+screenshot adult-back

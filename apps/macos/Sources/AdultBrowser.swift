@@ -11,8 +11,15 @@ struct AdultBrowser: View {
             guard let url = (row["url"] ?? row["href"]) as? String, !url.isEmpty else { return nil }
             id = url
             name = (row["title"] ?? row["name"]) as? String ?? "Untitled"
+            if AdultBrowser.blocks(name) { return nil }
             image = ((row["image"] ?? row["poster"] ?? row["cover"]) as? String).flatMap(URL.init(string:))
         }
+    }
+
+    /// Sexual content about minors is never listed, searched or shown, whatever a source sends.
+    static func blocks(_ text: String) -> Bool {
+        text.range(of: #"\b(loli\w*|shota\w*|shoutacon|(pre-?)?teens?|under-?age|minors?|child|children|kids?|toddlers?|(middle|high|elementary)?[\s_-]*school[\s_-]*(girl|boy|kid)s?)\b"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     let library: Library
@@ -251,7 +258,7 @@ struct AdultBrowser: View {
                 episodes = unique(rows)
                 if episodes.isEmpty { error = "No episodes found." }
             } else if !query.isEmpty {
-                let hits = unique(try await runtime.searchResults(query))
+                let hits = Self.blocks(query) ? [] : unique(try await runtime.searchResults(query))
                 try Task.checkCancellation()
                 sections = [("Results", hits)]
                 if hits.isEmpty { error = "No matches. Try another title." }
@@ -259,9 +266,9 @@ struct AdultBrowser: View {
                 let rows = try await runtime.getHomeSections()
                 let tags = try await runtime.getGenres()
                 try Task.checkCancellation()
-                genres = Array(Set(tags.compactMap { $0["name"] as? String })).sorted()
+                genres = Array(Set(tags.compactMap { $0["name"] as? String }.filter { !Self.blocks($0) })).sorted()
                 sections = rows.compactMap { row in
-                    guard let items = row["items"] as? [[String: Any]] else { return nil }
+                    guard let items = row["items"] as? [[String: Any]], !Self.blocks(row["title"] as? String ?? "") else { return nil }
                     return (row["title"] as? String ?? "Browse", unique(items))
                 }
                 if sections.isEmpty { error = "Nothing to show from this source. Search for a title." }

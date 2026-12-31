@@ -48,14 +48,13 @@ struct ModuleBrowser: View {
     @State private var stream = "All"
     @State private var quality = "All"
     @State private var filtersOpen = false
-    @AppStorage("moduleTestTitle") private var testTitle = "Hyouge Mono"
+    @AppStorage("moduleTestTitle") private var testTitle = "Frieren: Beyond Journey's End"
+    @AppStorage("adultTestTitle") private var adultTestTitle = "Overflow"
     @State private var selected: Set<String> = []
     @State private var confirmingInstall = false
     @State private var updating: ModuleCatalogEntry?
     @State private var removing: InstalledModule?
     @State private var reordering = false
-    @State private var results: [String: String] = [:]
-    @State private var lastTested: String?
     @State private var addingURL = false
     @State private var catalogsOpen = false
 
@@ -135,11 +134,6 @@ struct ModuleBrowser: View {
             if modules.installed.isEmpty { tab = .browse }
             if modules.catalog.isEmpty { await modules.load() }
         }
-        .onChange(of: modules.testResult) {
-            guard let result = modules.testResult, let lastTested else { return }
-            results[lastTested] = result
-            modules.testResult = nil
-        }
         .onChange(of: modules.installed.map(\.id)) { selected.subtract(installedIDs) }
         .alert(installTitle, isPresented: $confirmingInstall) {
             Button("Install") {
@@ -162,7 +156,7 @@ struct ModuleBrowser: View {
         .alert("Remove \(removing?.name ?? "source")?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { module in
-            Button("Remove", role: .destructive) { modules.change(module, remove: true); results[module.id] = nil }
+            Button("Remove", role: .destructive) { modules.change(module, remove: true) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("You can install it again from Browse.") }
         .alert("Modules", isPresented: Binding(
@@ -191,11 +185,13 @@ struct ModuleBrowser: View {
                     .foregroundStyle(filtersActive ? appearance.accent : .white)
                     .help("Filters")
                     .popover(isPresented: $filtersOpen, arrowEdge: .bottom) { filterPanel }
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await modules.load() } }
-                    .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle(size: 36))
-                    .disabled(modules.loading)
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help("Refresh sources (⌘R)")
+                if tab == .browse {
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await modules.load() } }
+                        .labelStyle(.iconOnly).buttonStyle(RoundIconButtonStyle(size: 36))
+                        .disabled(modules.loading)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help("Refresh the list of sources (⌘R)")
+                }
             }
             SearchField(prompt: "Search sources", text: $filter).frame(maxWidth: 560)
         }
@@ -276,6 +272,7 @@ struct ModuleBrowser: View {
                 }
             }
         } else {
+            testPanel
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text("Source order").font(.ui(13)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader)
@@ -290,21 +287,75 @@ struct ModuleBrowser: View {
                     ForEach(installed, id: \.id) { module in installedRow(module) }
                 }
             }
-            if !modules.adult {
-                GroupedSection(header: "Testing", footer: "Tests look for episode 1 of this title.") {
-                    GroupedRow(title: "Test title") {
-                        TextField("Title", text: $testTitle).textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 260).accessibilityLabel("Test title")
-                    }
+        }
+    }
+
+    // MARK: Testing
+
+    private var title: Binding<String> { modules.adult ? $adultTestTitle : $testTitle }
+    private var canTest: Bool {
+        modules.testing.isEmpty && !title.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var testPanel: some View {
+        let enabled = modules.installed.filter(\.enabled)
+        return GroupedSection(footer: modules.adult ? "Searches each source for this title." :
+                                "Looks for this title on each source and tries to open episode 1.") {
+            GroupedRow(title: "Test with") {
+                TextField("Title", text: title).textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 300).accessibilityLabel("Test title")
+                    .onSubmit { test(enabled) }
+                if modules.testing.isEmpty {
+                    Button("Test all") { test(enabled) }
+                        .disabled(!canTest || enabled.isEmpty)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help("Test every source that’s on (⌘R)")
+                } else {
+                    Button("Stop") { modules.stopTesting() }
                 }
             }
         }
     }
 
+    @ViewBuilder private func testButton(_ module: InstalledModule) -> some View {
+        if modules.testing.contains(module.id) {
+            ProgressView().controlSize(.small).frame(width: 44).accessibilityLabel("Testing \(module.name)")
+        } else {
+            Button("Test") { test([module]) }
+                .buttonStyle(.bordered).controlSize(.small)
+                .disabled(!canTest)
+                .accessibilityLabel("Test \(module.name)")
+        }
+    }
+
+    private func resultLine(_ result: (ok: Bool, message: String)) -> some View {
+        Label(result.message, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .labelStyle(.titleAndIcon)
+            .font(.ui(12)).foregroundStyle(result.ok ? Color.green : .orange)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func test(_ sources: [InstalledModule]) { modules.test(sources, query: title.wrappedValue) }
+
     private func installedRow(_ module: InstalledModule) -> some View {
         let index = modules.installed.firstIndex { $0.id == module.id } ?? 0
         let update = modules.catalog.first { $0.id == module.id }
-        return GroupedRow(title: module.name, detail: installedDetail(module, priority: index + 1)) {
+        return VStack(spacing: 0) {
+            installedControls(module, index: index, update: update)
+            if let result = modules.results[module.id] {
+                resultLine(result).padding(.horizontal, 16).padding(.bottom, 10)
+            }
+        }
+        .contextMenu {
+            Button("Test source") { test([module]) }.disabled(!canTest)
+            Button("Move up") { modules.move(module, by: -1) }.disabled(index == 0)
+            Button("Move down") { modules.move(module, by: 1) }.disabled(index == modules.installed.count - 1)
+            Button("Remove…", role: .destructive) { removing = module }
+        }
+    }
+
+    private func installedControls(_ module: InstalledModule, index: Int, update: ModuleCatalogEntry?) -> some View {
+        GroupedRow(title: module.name, detail: installedDetail(module, priority: index + 1)) {
             if reordering {
                 Button("Move up", systemImage: "chevron.up") { modules.move(module, by: -1) }
                     .disabled(index == 0)
@@ -313,19 +364,13 @@ struct ModuleBrowser: View {
                 Button("Remove \(module.name)", systemImage: "minus.circle.fill") { removing = module }
                     .foregroundStyle(.red)
             } else {
-                if modules.testing == module.id {
-                    ProgressView().controlSize(.small).accessibilityLabel("Testing \(module.name)")
-                }
+                testButton(module)
                 Menu {
-                    if !modules.adult {
-                        Button("Test source", systemImage: "waveform.path.ecg") { test(module) }
-                            .disabled(modules.testing != nil || !module.enabled || testTitle.isEmpty)
-                    }
                     if let update {
                         Button("Update", systemImage: "arrow.down.circle") { updating = update }
                             .disabled(modules.installing != nil)
+                        Divider()
                     }
-                    Divider()
                     Button("Move up", systemImage: "chevron.up") { modules.move(module, by: -1) }.disabled(index == 0)
                     Button("Move down", systemImage: "chevron.down") { modules.move(module, by: 1) }
                         .disabled(index == modules.installed.count - 1)
@@ -336,26 +381,19 @@ struct ModuleBrowser: View {
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(PressFeedback()).fixedSize()
                 .accessibilityLabel("More for \(module.name)")
-                .help("Test, update, reorder or remove")
+                .help("Update, reorder or remove")
                 Toggle("Enable \(module.name)", isOn: Binding(get: { module.enabled }, set: { _ in modules.change(module) }))
                     .labelsHidden().toggleStyle(.switch)
             }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(PressFeedback())
-        .contextMenu {
-            if !modules.adult { Button("Test source") { test(module) }.disabled(modules.testing != nil || !module.enabled) }
-            Button("Move up") { modules.move(module, by: -1) }.disabled(index == 0)
-            Button("Move down") { modules.move(module, by: 1) }.disabled(index == modules.installed.count - 1)
-            Button("Remove…", role: .destructive) { removing = module }
-        }
     }
 
     private func installedDetail(_ module: InstalledModule, priority: Int) -> String {
         var lines = [[ "Priority \(priority)", URL(string: module.scriptUrl)?.host, module.enabled ? nil : "Off"]
             .compactMap { $0 }.joined(separator: " · ")]
-        if let result = results[module.id] { lines.append(result) }
-        else if let recent = recentSummary(module.id) { lines.append(recent) }
+        if modules.results[module.id] == nil, let recent = recentSummary(module.id) { lines.append(recent) }
         return lines.joined(separator: "\n")
     }
 
@@ -363,12 +401,6 @@ struct ModuleBrowser: View {
         guard let health = ModuleHealth.shared.snapshot(id), let attempts = health["attempts"] as? Int,
               let successes = health["successes"] as? Int, attempts > 0 else { return nil }
         return "Opened a video in \(successes) of the last \(attempts) tries"
-    }
-
-    private func test(_ module: InstalledModule) {
-        lastTested = module.id
-        results[module.id] = nil
-        Task { await modules.test(module, query: testTitle) }
     }
 
     // MARK: Browse
@@ -419,6 +451,10 @@ struct ModuleBrowser: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text("Catalog").font(.ui(13)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader)
+                    if let checked = modules.checkedAt {
+                        Text("Updated at \(checked.formatted(date: .omitted, time: .shortened))")
+                            .font(.ui(13)).foregroundStyle(Color.text3)
+                    }
                     Spacer()
                     Text(catalog.count == modules.catalog.count ? "\(catalog.count) sources" : "\(catalog.count) of \(modules.catalog.count)")
                         .font(.ui(13)).foregroundStyle(Color.text2).monospacedDigit()
@@ -506,10 +542,11 @@ struct ModuleBrowser: View {
 
     @ViewBuilder private var health: some View {
         let rows = installed.map { ($0, ModuleHealth.shared.snapshot($0.id)) }
-        if rows.allSatisfy({ $0.1 == nil }) {
-            EmptyState(symbol: "waveform.path.ecg", title: "No checks yet",
-                       message: "Saizen records whether a video opens each time a source is used or tested.")
+        if rows.isEmpty {
+            EmptyState(symbol: "waveform.path.ecg", title: modules.installed.isEmpty ? "Nothing installed yet" : "No matching sources",
+                       message: modules.installed.isEmpty ? "Install a source in Browse to test it here." : "Try another name or clear the filters.")
         } else {
+            testPanel
             GroupedSection(header: "Playback checks", footer: "Each source keeps up to 20 recent checks on this Mac. A check passes when a video opens.") {
                 ForEach(rows, id: \.0.id) { module, snapshot in
                     healthRow(module, snapshot)
@@ -526,21 +563,23 @@ struct ModuleBrowser: View {
         let lastLabel = last == nil ? "Not used yet" : last == "ready" ? (height > 0 ? "Last check opened at \(height)p" : "Last check opened a video")
             : "Last check found no video"
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(module.name).font(.ui(14))
                 if !module.enabled { Text("Off").font(.ui(12)).foregroundStyle(Color.text2) }
                 Spacer()
                 if attempts > 0 {
                     Text("\(successes) of \(attempts) passed").font(.ui(13)).foregroundStyle(Color.text2).monospacedDigit()
                 }
+                testButton(module)
             }
             if attempts > 0 {
                 ProgressBar(value: Double(successes) / Double(attempts)).accessibilityHidden(true)
             }
-            Text(lastLabel).font(.ui(12)).foregroundStyle(Color.text2)
+            if let result = modules.results[module.id] { resultLine(result) }
+            else { Text(lastLabel).font(.ui(12)).foregroundStyle(Color.text2) }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

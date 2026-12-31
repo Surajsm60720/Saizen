@@ -14,11 +14,10 @@ import {
   MEDIA_STATUS_OPTIONS,
   SEASON_OPTIONS,
   fetchViewerAnimeList,
-  peekViewerListCache,
   type AnimeMedia,
   type AnimeSearchFilters
 } from '@/lib/anilist'
-import { isAnilistConnected } from '@/lib/auth/tokens'
+import { isAnilistConnected, isMalConnected, subscribeAuthChanged } from '@/lib/auth'
 import { readSearchSession, writeSearchSession, consumePendingSearchPreset, mergeSearchFilters } from '@/lib/search/session'
 import { peekHomeRails } from '@/lib/anilist/homeCache'
 import { subscribeHomeSnapshot } from '@/lib/home/store'
@@ -27,15 +26,17 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SearchBar } from '@/app/app/search/SearchBar'
 
+const LIST_STATUSES = ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED']
+
 function applyListMembership(
   media: AnimeMedia[],
-  membership: AnimeSearchFilters['listMembership']
+  membership: AnimeSearchFilters['listMembership'],
+  list: Array<{ id: number; idMal?: number | null }>
 ): AnimeMedia[] {
   if (membership === 'any') return media
-  const cached = peekViewerListCache()
-  const ids = new Set((cached ?? []).map((e) => e.media.id))
-  if (membership === 'in') return media.filter((m) => ids.has(m.id))
-  return media.filter((m) => !ids.has(m.id))
+  // A MAL title AniList doesn't know keeps its MAL id, so compare MAL ids whenever both have one.
+  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal && m.idMal ? e.idMal === m.idMal : e.id === m.id))
+  return media.filter((m) => listed(m) === (membership === 'in'))
 }
 
 function chipLabels(filters: AnimeSearchFilters): Array<{ key: string; label: string }> {
@@ -86,7 +87,6 @@ export default function SearchPage() {
   const pathname = usePathname()
   const isActive = pathname.startsWith('/app/search')
   const boot = useRef(readSearchSession())
-  const warmed = useRef(false)
 
   const [term, setTerm] = useState(boot.current.term)
   const [filters, setFilters] = useState<AnimeSearchFilters>(boot.current.filters)
@@ -97,7 +97,7 @@ export default function SearchPage() {
   const [error, setError] = useState(boot.current.error)
   /** Main Search is always SFW — Adult Mode has its own tab. */
   const includeAdult = false
-  const [anilistOn, setAnilistOn] = useState(boot.current.anilistOn)
+  const [listOn, setListOn] = useState(boot.current.listOn)
   const [page, setPage] = useState(boot.current.page)
   const [hasNextPage, setHasNextPage] = useState(boot.current.hasNextPage)
   const [popular, setPopular] = useState<AnimeMedia[]>([])
@@ -132,27 +132,19 @@ export default function SearchPage() {
       hasNextPage,
       error,
       includeAdult: false,
-      anilistOn
+      listOn
     })
-  }, [term, filters, results, page, hasNextPage, error, anilistOn])
+  }, [term, filters, results, page, hasNextPage, error, listOn])
 
   useEffect(() => {
-    if (warmed.current) return
-    warmed.current = true
-    void isAnilistConnected().then(async (on) => {
-      setAnilistOn(on)
-      writeSearchSession({ anilistOn: on })
-      if (on && !peekViewerListCache()?.length) {
-        try {
-          await fetchViewerAnimeList(
-            ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED'],
-            { force: false }
-          )
-        } catch {
-          /* list filter still works with empty/stale cache */
-        }
-      }
+    const check = () => void Promise.all([isAnilistConnected(), isMalConnected()]).then(([al, mal]) => {
+      const on = al || mal
+      setListOn(on)
+      // Ready before the filter is first used.
+      if (on) void fetchViewerAnimeList(LIST_STATUSES).catch(() => {})
     })
+    check()
+    return subscribeAuthChanged(check)
   }, [])
 
   // Dismiss keyboard on leave; never restore focus on return (tap to type).
@@ -212,7 +204,9 @@ export default function SearchPage() {
           sort: nextFilters.sort
         })
         if (current !== requestId.current) return
-        const filtered = applyListMembership(out.media, nextFilters.listMembership)
+        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES)
+        if (current !== requestId.current) return
+        const filtered = applyListMembership(out.media, nextFilters.listMembership, list.map((e) => e.media))
         setResults((prev) => (append ? [...prev, ...filtered] : filtered))
         setHasNextPage(out.hasNextPage)
         setPage(out.currentPage)
@@ -452,7 +446,7 @@ export default function SearchPage() {
         onOpenChange={setSheetOpen}
         value={filters}
         onApply={onApplyFilters}
-        listFilterEnabled={anilistOn}
+        listFilterEnabled={listOn}
       />
     </>
   )

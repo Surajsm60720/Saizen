@@ -9,12 +9,12 @@ import {
 export function applyListMembership(
   media: AnimeMedia[],
   membership: AnimeSearchFilters['listMembership'],
-  listIds: Iterable<number>
+  list: Array<{ id: number; idMal?: number | null }>
 ): AnimeMedia[] {
   if (membership === 'any') return media
-  const ids = listIds instanceof Set ? listIds : new Set(listIds)
-  if (membership === 'in') return media.filter((m) => ids.has(m.id))
-  return media.filter((m) => !ids.has(m.id))
+  // A MAL title AniList doesn't know keeps its MAL id, so compare MAL ids whenever both have one.
+  const listed = (m: AnimeMedia) => list.some((e) => (e.idMal && m.idMal ? e.idMal === m.idMal : e.id === m.id))
+  return media.filter((m) => listed(m) === (membership === 'in'))
 }
 
 export function chipLabels(filters: AnimeSearchFilters): Array<{ key: string; label: string }> {

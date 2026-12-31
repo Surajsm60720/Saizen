@@ -25,6 +25,8 @@ import {
   adultHitTitle,
   adultHitUrl,
   adultTitleHref,
+  allowedAdultHits,
+  allowedAdultSections,
   preferUnseenAdultHits
 } from '@/lib/adult/hits'
 import { adultHomeRailQueries, adultHomeRailTitles, adultHomeRailTitle } from '@/lib/adult/genres'
@@ -130,7 +132,7 @@ export default function AdultHomePage() {
         railQueries,
         railTitles
       })
-      const next = Array.isArray(browsed.sections) ? browsed.sections : []
+      const next = allowedAdultSections(browsed.sections)
       const moduleGenres = (browsed.genres ?? []) as AdultGenre[]
       // If native ignored railQueries (older build), fill once in parallel.
       let rails: AdultHomeSection[] = next.map((s, i) => ({
@@ -147,7 +149,7 @@ export default function AdultHomePage() {
               query,
               allowNsfw: true
             })
-            const items = Array.isArray(results) ? results.slice(0, 24) : []
+            const items = allowedAdultHits(results).slice(0, 24)
             const section: AdultHomeSection = {
               id: query.toLowerCase(),
               title: railTitles[i] ?? adultHomeRailTitle(query),

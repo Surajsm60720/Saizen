@@ -4,11 +4,10 @@ import {
   DEFAULT_SEARCH_FILTERS,
   countActiveSearchFilters,
   fetchViewerAnimeList,
-  peekViewerListCache,
   type AnimeMedia,
   type AnimeSearchFilters
 } from '@/lib/anilist'
-import { isAnilistConnected } from '@/lib/auth/tokens'
+import { isAnilistConnected, isMalConnected, subscribeAuthChanged } from '@/lib/auth'
 import { readSearchSession, writeSearchSession } from '@/lib/search/session'
 import { peekHomeRails } from '@/lib/anilist/homeCache'
 import { subscribeHomeSnapshot } from '@/lib/home/store'
@@ -20,9 +19,10 @@ import {
   removeChip
 } from './searchFilters'
 
+const LIST_STATUSES = ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED']
+
 export function useSearch(active = true) {
   const boot = useRef(readSearchSession())
-  const warmed = useRef(false)
   const requestId = useRef(0)
   const [term, setTerm] = useState(boot.current.term)
   const [filters, setFilters] = useState<AnimeSearchFilters>(boot.current.filters)
@@ -30,7 +30,7 @@ export function useSearch(active = true) {
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(boot.current.error)
-  const [anilistOn, setAnilistOn] = useState(boot.current.anilistOn)
+  const [listOn, setListOn] = useState(boot.current.listOn)
   const [page, setPage] = useState(boot.current.page)
   const [hasNextPage, setHasNextPage] = useState(boot.current.hasNextPage)
   const [popular, setPopular] = useState<AnimeMedia[]>([])
@@ -67,27 +67,19 @@ export function useSearch(active = true) {
       hasNextPage,
       error,
       includeAdult: false,
-      anilistOn
+      listOn
     })
-  }, [term, filters, results, page, hasNextPage, error, anilistOn])
+  }, [term, filters, results, page, hasNextPage, error, listOn])
 
   useEffect(() => {
-    if (warmed.current) return
-    warmed.current = true
-    void isAnilistConnected().then(async (on) => {
-      setAnilistOn(on)
-      writeSearchSession({ anilistOn: on })
-      if (on && !peekViewerListCache()?.length) {
-        try {
-          await fetchViewerAnimeList(
-            ['CURRENT', 'REPEATING', 'COMPLETED', 'PAUSED', 'PLANNING', 'DROPPED'],
-            { force: false }
-          )
-        } catch {
-          /* list filter still works with empty/stale cache */
-        }
-      }
+    const check = () => void Promise.all([isAnilistConnected(), isMalConnected()]).then(([al, mal]) => {
+      const on = al || mal
+      setListOn(on)
+      // Ready before the filter is first used.
+      if (on) void fetchViewerAnimeList(LIST_STATUSES).catch(() => {})
     })
+    check()
+    return subscribeAuthChanged(check)
   }, [])
 
   const runSearch = useCallback(
@@ -118,8 +110,9 @@ export function useSearch(active = true) {
           sort: nextFilters.sort
         })
         if (current !== requestId.current) return
-        const ids = (peekViewerListCache() ?? []).map((e) => e.media.id)
-        const filtered = applyListMembership(out.media, nextFilters.listMembership, ids)
+        const list = nextFilters.listMembership === 'any' ? [] : await fetchViewerAnimeList(LIST_STATUSES)
+        if (current !== requestId.current) return
+        const filtered = applyListMembership(out.media, nextFilters.listMembership, list.map((e) => e.media))
         setResults((prev) => (append ? [...prev, ...filtered] : filtered))
         setHasNextPage(out.hasNextPage)
         setPage(out.currentPage)
@@ -183,7 +176,7 @@ export function useSearch(active = true) {
     suggestions,
     chips,
     activeCount,
-    anilistOn,
+    listOn,
     runSearch,
     applyFilters,
     removeChip: (key: string) => {

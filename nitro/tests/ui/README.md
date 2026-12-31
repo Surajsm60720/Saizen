@@ -63,3 +63,13 @@ Matching checks accessibility label, identifier, title, placeholder, and string 
 ## Gallery proof script
 
 `tests/ui/scripts/gallery.drive` exercises the kit gallery (`com.example.saizen`): tab switching, scrolling, pushing Title, a switch, a menu, and an alert.
+
+## Adult screens
+
+`scripts/adult.drive` needs the stand-in source in `fixtures/adult.js`: made-up titles, landscape photos and Apple's sample stream. With the app closed, add it to a simulator you use only for checks:
+
+```bash
+bash tests/ui/fixtures/install-adult.sh <udid>
+```
+
+Run the same command with `remove` as a second argument to take it out again.

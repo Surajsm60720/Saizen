@@ -3,7 +3,7 @@ import { readAccounts, refreshLists, signInError } from '@/lib/app/accounts'
 import { connectAnilist, connectMal, disconnectMal } from '@/lib/auth'
 import { malAccessToken, refreshMalAccessToken, saveMalProgress } from '@/lib/auth/mal-sync'
 import { getMalToken, isAnilistConnected, resetTokenMemoryForTests } from '@/lib/auth/tokens'
-import { fetchViewerAnimeList } from '@/lib/catalog/routed'
+import { fetchViewerAnimeList, fetchWeekSchedule } from '@/lib/catalog/routed'
 import { peekViewerListCache } from '@/lib/anilist/viewer'
 import { fetchMalAnimeList, peekMalListCache } from '@/lib/catalog/malList'
 import { createFakeCore, installTestApp } from '../helpers'
@@ -116,6 +116,24 @@ describe('lists', () => {
     const list = await fetchViewerAnimeList(['CURRENT'])
     expect(list.map((entry) => [entry.media.id, entry.progress])).toEqual([[154587, 4]])
     expect(requests.some((request) => request.url.includes('graphql.anilist.co'))).toBe(false)
+  })
+  test('a MAL-only account gets its own week, without titles that only share an id', async () => {
+    store('mal', { accessToken: 'token', refreshToken: 'r1', expiresAt: null })
+    // 77 has no AniList match, so it keeps its MAL id. AniList uses that id for something else.
+    malRows = [malRow(52991, 'watching', 4), malRow(77, 'watching'), malRow(9, 'completed')]
+    const original = globalThis.fetch
+    let asked: number[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (!url.includes('graphql.anilist.co')) return original(input, init)
+      const body = JSON.parse(String(init?.body))
+      asked = body.variables.mediaIds
+      const slot = (id: number, idMal: number) => ({ id, episode: 5, airingAt: Date.now() / 1000, media: { id, idMal, title: { romaji: 'x' } } })
+      return Response.json({ data: { Page: { pageInfo: { hasNextPage: false }, airingSchedules: [slot(154587, 52991), slot(77, 12345)] } } })
+    }) as typeof fetch
+    const week = await fetchWeekSchedule({ mode: 'watching', force: true })
+    expect(asked.toSorted((a, b) => a - b)).toEqual([77, 154587])
+    expect(week.items.map((item) => item.media.id)).toEqual([154587])
   })
   test('a failed refresh is reported and keeps the saved list', async () => {
     store('mal', { accessToken: 'token', refreshToken: 'r1', expiresAt: null })

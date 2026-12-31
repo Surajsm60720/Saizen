@@ -9,7 +9,7 @@ export type SearchSession = {
   hasNextPage: boolean
   error: string
   includeAdult: boolean
-  anilistOn: boolean
+  listOn: boolean
   scrollY: number
 }
 
@@ -33,7 +33,7 @@ function emptySession(): SearchSession {
     hasNextPage: false,
     error: '',
     includeAdult: false,
-    anilistOn: false,
+    listOn: false,
     scrollY: 0
   }
 }

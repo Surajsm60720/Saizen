@@ -545,6 +545,24 @@ public final class StreamResolver: @unchecked Sendable {
     }
   }
 
+  /// Opens episode 1 on one source and says what happened, for the Test buttons.
+  static func check(_ module: InstalledModule, lookup: ShowLookup) async -> (ok: Bool, message: String) {
+    let title = lookup.titles.first ?? "this title"
+    let streams = await resolveOnModule(module, lookup: lookup, episodes: [1])[1] ?? []
+    if !streams.isEmpty {
+      // Some videos open without reporting their size.
+      let height = streams.map { parseQuality($0.quality) }.max() ?? 0
+      return (true, height > 0 ? "Works. Episode 1 opened at \(height)p." : "Works. Episode 1 opened.")
+    }
+    switch ModuleHealth.shared.snapshot(module.id)?["last"] as? String {
+    case "noMatch": return (false, "Doesn’t have “\(title)”. Try another title.")
+    case "missing": return (false, "Has “\(title)”, but not episode 1.")
+    case "empty": return (false, "Found episode 1, but no video for it.")
+    case "unavailable": return (false, "Found episode 1, but its video didn’t open.")
+    default: return (false, "The source didn’t respond. Try again, or update it.")
+    }
+  }
+
   private static func verify(
     _ streams: [StreamCandidate], incomplete: Bool, onFound: (@Sendable ([StreamCandidate]) async -> Void)?
   ) async -> [StreamCandidate] {

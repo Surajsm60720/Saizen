@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AdultEpisode,
   AdultGenre,
@@ -17,11 +17,14 @@ import {
 import { isIncognitoMode } from '@/lib/privacy/incognito'
 import { getWatchSettings } from '@/lib/watch/settings'
 import { chooseSource } from '@/lib/watch/playback'
+import { getDownloadSettings } from '@/lib/downloads/settings'
+import { pickStreamForQuality } from '@/lib/downloads/resolve'
 import {
   adultHitImage,
   adultHitTitle,
   adultHitUrl,
-  adultTitleHref
+  allowedAdultHits,
+  allowedAdultSections
 } from '@/lib/adult/hits'
 import {
   adultGenreCatalog,
@@ -99,7 +102,7 @@ export async function loadAdultHome(opts?: { force?: boolean }) {
   }
 
   if (!native.browseAdultHome) {
-    return { primaryId: id, primaryName: name, sections: [], error: 'Adult browse requires the iOS app' }
+    return { primaryId: id, primaryName: name, sections: [], error: 'Update Saizen to browse adult sources.' }
   }
 
   const railQueries = adultHomeRailQueries(id)
@@ -110,7 +113,7 @@ export async function loadAdultHome(opts?: { force?: boolean }) {
     railQueries,
     railTitles
   })
-  const next = Array.isArray(browsed.sections) ? browsed.sections : []
+  const next = allowedAdultSections(browsed.sections)
   const moduleGenres = (browsed.genres ?? []) as AdultGenre[]
   let rails: AdultHomeSection[] = next.map((s, i) => ({
     ...s,
@@ -127,7 +130,7 @@ export async function loadAdultHome(opts?: { force?: boolean }) {
         const section: AdultHomeSection = {
           id: query.toLowerCase(),
           title: railTitles[i] ?? adultHomeRailTitle(query),
-          items: Array.isArray(results) ? results.slice(0, 24) : []
+          items: allowedAdultHits(results).slice(0, 24)
         }
         return section
       })
@@ -151,37 +154,48 @@ export function useAdultHome() {
   const boot = readAdultHomeSnapshot()
   const [primaryId, setPrimaryId] = useState<string | null>(boot.moduleId || null)
   const [primaryName, setPrimaryName] = useState(boot.primaryName)
-  const [sections, setSections] = useState<AdultHomeSection[]>(boot.sections)
+  const [sections, setSections] = useState<AdultHomeSection[]>(() => allowedAdultSections(boot.sections))
+  const [refreshing, setRefreshing] = useState(false)
   const [loading, setLoading] = useState(!boot.ready)
   const [error, setError] = useState('')
 
+  const requestId = useRef(0)
+
   const load = useCallback(async (opts?: { force?: boolean }) => {
     if (!isAdultModeOn()) return
+    const current = ++requestId.current
     setError('')
+    if (opts?.force) setRefreshing(true)
     try {
-      const cached = primaryId ? readCachedAdultHome(primaryId) : null
+      const chosen = getAdultPrimaryModuleId()
+      const cached = chosen ? readCachedAdultHome(chosen) : null
       if (cached) {
-        setSections(cached.sections)
+        setPrimaryId(chosen)
+        setSections(allowedAdultSections(cached.sections))
         setPrimaryName(cached.primaryName)
         setLoading(false)
-      } else if (!readAdultHomeSnapshot().ready) {
+      } else {
+        // Titles belong to the source they came from.
+        setSections([])
         setLoading(true)
       }
       const result = await loadAdultHome(opts)
+      if (current !== requestId.current) return
       setPrimaryId(result.primaryId)
       setPrimaryName(result.primaryName)
-      setSections(result.sections)
+      setSections(allowedAdultSections(result.sections))
       setError(result.error)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      if (!readAdultHomeSnapshot().ready) setSections([])
+      if (current === requestId.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (current === requestId.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
-  }, [primaryId])
+  }, [])
 
   useEffect(() => {
-    setPrimaryId(getAdultPrimaryModuleId())
     void load()
     return subscribeAdultMode(() => {
       void load({ force: false })
@@ -193,34 +207,25 @@ export function useAdultHome() {
     const flat: AdultSearchHit[] = []
     for (const section of sections) {
       for (const hit of sectionItems(section)) {
-        if (adultHitUrl(hit) && adultHitImage(hit)) flat.push(hit)
+        if (adultHitUrl(hit) && adultHitImage(hit) && !flat.some((other) => adultHitTitle(other) === adultHitTitle(hit))) flat.push(hit)
         if (flat.length >= 8) break
       }
       if (flat.length >= 8) break
     }
-    return flat.map((hit) => {
-      const url = adultHitUrl(hit)!
-      const title = adultHitTitle(hit)
-      return {
-        title,
-        image: adultHitImage(hit),
-        href: adultTitleHref(primaryId, url, title, adultHitImage(hit)),
-        subtitle: primaryName || undefined
-      }
-    })
-  }, [primaryId, primaryName, sections])
+    return flat
+  }, [primaryId, sections])
 
-  return { primaryId, primaryName, sections, loading, error, heroSlides, reload: load }
+  return { primaryId, primaryName, sections, loading, refreshing, error, heroSlides, reload: load }
 }
 
 export async function searchAdultTitles(term: string, filters: AdultSearchFilters) {
   const query = buildAdultSearchQuery(term, filters)
   if (!query) return [] as AdultSearchHit[]
   const id = getAdultPrimaryModuleId()
-  if (!id) throw new Error('Pick a primary NSFW module in Adult settings')
+  if (!id) throw new Error('Choose a source in Adult settings first.')
   await whenBridgeReady()
   const native = getNative()
-  if (!native.searchAdult) throw new Error('Adult search requires the iOS app')
+  if (!native.searchAdult) throw new Error('Update Saizen to search adult sources.')
   const { results: first } = await native.searchAdult({ moduleId: id, query, allowNsfw: true })
   let hits = Array.isArray(first) ? first : []
   if (hits.length === 0 && !term.trim() && filters.genres.length === 1 && !/^genre:/i.test(query)) {
@@ -231,7 +236,7 @@ export async function searchAdultTitles(term: string, filters: AdultSearchFilter
     })
     hits = Array.isArray(second) ? second : []
   }
-  return hits
+  return allowedAdultHits(hits)
 }
 
 export function useAdultSearch(bootQ = '', bootGenre = '') {
@@ -245,7 +250,7 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
   )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [moduleId, setModuleId] = useState<string | null>(null)
+  const [moduleId, setModuleId] = useState<string | null>(getAdultPrimaryModuleId)
   const [submitted, setSubmitted] = useState(false)
 
   const refreshMeta = useCallback(async () => {
@@ -271,22 +276,27 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
     }
   }, [])
 
+  const requestId = useRef(0)
+  const [lastQuery, setLastQuery] = useState(bootQ.trim())
+
   const runSearch = useCallback(async (nextTerm: string, nextFilters: AdultSearchFilters) => {
+    const current = ++requestId.current
+    setLastQuery(nextTerm.trim())
+    setLoading(false)
     const query = buildAdultSearchQuery(nextTerm, nextFilters)
-    setSubmitted(Boolean(query))
+    setSubmitted(Boolean(query || nextTerm.trim()))
     setResults([])
     setError('')
     if (!query) return
     setLoading(true)
     try {
       const hits = await searchAdultTitles(nextTerm, nextFilters)
-      if (!isAdultModeOn()) return
+      if (!isAdultModeOn() || current !== requestId.current) return
       setResults(hits)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setResults([])
+      if (current === requestId.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (current === requestId.current) setLoading(false)
     }
   }, [])
 
@@ -317,6 +327,7 @@ export function useAdultSearch(bootQ = '', bootGenre = '') {
     error,
     moduleId,
     submitted,
+    lastQuery,
     activeCount: countAdultSearchFilters(filters),
     chips: filters.genres.map((g) => ({ key: `genre:${g}`, label: g })),
     runSearch,
@@ -339,7 +350,7 @@ export async function loadAdultEpisodes(moduleId: string, showUrl: string) {
   if (!isAdultModeOn() || !moduleId || !showUrl) return [] as AdultEpisode[]
   await whenBridgeReady()
   const native = getNative()
-  if (!native.adultExtractEpisodes) throw new Error('Episode list requires the iOS app')
+  if (!native.adultExtractEpisodes) throw new Error('Update Saizen to load episodes.')
   const { episodes } = await native.adultExtractEpisodes({ moduleId, showUrl, allowNsfw: true })
   return Array.isArray(episodes) ? episodes : []
 }
@@ -351,9 +362,9 @@ export async function playAdultEpisode(opts: {
   index: number
 }) {
   const url = adultEpisodeUrl(opts.episode)
-  if (!url) throw new Error('Episode has no URL')
+  if (!url) throw new Error('This source gave no link for the episode.')
   const native = getNative()
-  if (!native.adultExtractStreams || !native.playStream) throw new Error('Playback requires the iOS app')
+  if (!native.adultExtractStreams || !native.playStream) throw new Error('Update Saizen to play this.')
   await whenBridgeReady()
   const { candidates } = await native.adultExtractStreams({
     moduleId: opts.moduleId,
@@ -362,7 +373,7 @@ export async function playAdultEpisode(opts: {
   })
   const watch = getWatchSettings()
   const pick = chooseSource(Array.isArray(candidates) ? candidates : [], new Set(), watch.lowData)
-  if (!pick?.url) throw new Error('No stream candidates')
+  if (!pick?.url) throw new Error('This source has no video for the episode right now.')
   await native.playStream({
     url: pick.url,
     headers: pick.headers,
@@ -395,17 +406,17 @@ export async function saveAdultEpisode(opts: {
   index: number
 }) {
   const url = adultEpisodeUrl(opts.episode)
-  if (!url) throw new Error('Episode has no URL')
+  if (!url) throw new Error('This source gave no link for the episode.')
   const native = getNative()
-  if (!native.adultExtractStreams || !native.enqueueDownload) throw new Error('Downloads require the iOS app')
+  if (!native.adultExtractStreams || !native.enqueueDownload) throw new Error('Update Saizen to download this.')
   await whenBridgeReady()
   const { candidates } = await native.adultExtractStreams({
     moduleId: opts.moduleId,
     episodeUrl: url,
     allowNsfw: true
   })
-  const pick = (Array.isArray(candidates) ? candidates : [])[0]
-  if (!pick?.url) throw new Error('No stream candidates')
+  const pick = pickStreamForQuality(Array.isArray(candidates) ? candidates : [], getDownloadSettings().preferredQuality)
+  if (!pick?.url) throw new Error('This source has no video for the episode right now.')
   await native.enqueueDownload({
     source: pick.url,
     kind: pick.kind === 'hls' ? 'hls' : 'http',

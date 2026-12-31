@@ -1,5 +1,5 @@
 import { anilist, currentAniSeason, type AnimeCover, type AnimeTitle } from './client'
-import { fetchViewerAnimeList } from './viewer'
+import { fetchViewerAnimeList, type MediaListEntry } from './viewer'
 import { localWeekWindowUnix } from '@/lib/time/airingLocal'
 import { isAnilistConnected } from '@/lib/auth/tokens'
 
@@ -206,15 +206,18 @@ export type WeekScheduleResult = {
 
 /**
  * Week of airings in the device-local Monday–Sunday window.
- * `mode: 'watching'` — CURRENT + REPEATING (requires AniList).
+ * `mode: 'watching'` — CURRENT + REPEATING from `watching`, or from AniList without it.
  * `mode: 'season'` — current-season RELEASING titles.
  */
 export async function fetchWeekSchedule(opts?: {
   force?: boolean
   mode?: WeekScheduleMode
+  /** The list to use when AniList isn't signed in. */
+  watching?: () => Promise<MediaListEntry[]>
 }): Promise<WeekScheduleResult> {
   const { greater, lesser } = localWeekWindowUnix()
-  const connected = await isAnilistConnected()
+  const anilistOn = await isAnilistConnected()
+  const connected = anilistOn || Boolean(opts?.watching)
   const requested = opts?.mode
   const mode: WeekScheduleMode =
     requested === 'watching' || requested === 'season'
@@ -227,7 +230,7 @@ export async function fetchWeekSchedule(opts?: {
     return { items: [], mode: 'watching', personalized: true }
   }
 
-  const cacheKey = `${mode}:${greater}:${lesser}`
+  const cacheKey = `${mode}:${mode === 'watching' && !anilistOn ? 'mal:' : ''}${greater}:${lesser}`
 
   if (
     !opts?.force &&
@@ -245,7 +248,9 @@ export async function fetchWeekSchedule(opts?: {
   let items: AiringScheduleItem[]
 
   if (mode === 'watching') {
-    const list = await fetchViewerAnimeList(['CURRENT', 'REPEATING'])
+    const list = await (anilistOn || !opts?.watching
+      ? fetchViewerAnimeList(['CURRENT', 'REPEATING'])
+      : opts.watching())
     const mediaIds = [
       ...new Set(list.map((e) => e.media?.id).filter((id): id is number => typeof id === 'number'))
     ]
@@ -253,6 +258,12 @@ export async function fetchWeekSchedule(opts?: {
       items = []
     } else {
       items = await fetchAiringSchedulesInRange({ greater, lesser, mediaIds, maxPages: 6 })
+      // A MAL title AniList doesn't know keeps its MAL id, which can belong to another title there.
+      const malIds = new Map(list.map((e) => [e.media.id, e.media.idMal]))
+      items = items.filter(({ media }) => {
+        const expected = malIds.get(media.id)
+        return !expected || !media.idMal || expected === media.idMal
+      })
     }
   } else {
     const { season, year } = currentAniSeason()

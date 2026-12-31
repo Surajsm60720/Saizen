@@ -206,11 +206,13 @@ export function testResultMessage(
     const count = result.searchResults
     return {
       title: 'Source works',
-      message: count != null ? `Found ${count} match${count === 1 ? '' : 'es'} for ${title} and opened a video.` : `Opened a video for ${title}.`
+      message: count != null ? `Found ${count} match${count === 1 ? '' : 'es'} for ${title}.` : result.message.replace(/^Works\. /, '')
     }
   }
-  const detail = result.message.replace(/\s*Check Health for details\.?/i, '').trim()
-  return { title: 'Source didn’t work', message: `Couldn’t play ${title}.${detail ? '\n' + detail : ''}` }
+  return {
+    title: 'No video found',
+    message: result.searchResults === 0 ? `Doesn’t have ${title}. Try another title.` : result.message || `Couldn’t play ${title}.`
+  }
 }
 
 /** Host of a script address, for confirmations. */

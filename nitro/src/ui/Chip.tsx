@@ -18,7 +18,7 @@ export function Chip({
   const theme = useTheme()
   if (clear) {
     return (
-      <Pressable onPress={onPress} accessibilityLabel="Clear filters" layout={{ height: 34, justifyContent: 'center', paddingHorizontal: 6 }}>
+      <Pressable onPress={onPress} accessibilityLabel={title} layout={{ height: 34, justifyContent: 'center', paddingHorizontal: 6 }}>
         <Text variant="subhead" color={theme.accent} numberOfLines={1}>{title}</Text>
       </Pressable>
     )

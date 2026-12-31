@@ -171,6 +171,9 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
   }
 
   @objc func testModule(_ call: CAPPluginCall) {
+    let aliases = call.getArray("aliases", String.self) ?? []
+    let format = call.getString("format")
+    let anilistId = call.getInt("anilistId") ?? 0
     guard let id = call.getString("id")?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
       reject(call, "Missing id")
       return
@@ -179,7 +182,8 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
 
     Task {
       do {
-        let result = try await Self.runModuleTest(id: id, query: query)
+        let result = try await Self.runModuleTest(
+          id: id, query: query, aliases: aliases, format: format, anilistId: anilistId)
         self.resolve(call, result)
       } catch {
         self.reject(call, error.localizedDescription)
@@ -694,18 +698,17 @@ public class SaizenModulesPlugin: CAPPlugin, CAPBridgedPlugin {
     )
   }
 
-  private static func runModuleTest(id: String, query: String?) async throws -> [String: Any] {
+  private static func runModuleTest(
+    id: String, query: String?, aliases: [String], format: String?, anilistId: Int
+  ) async throws -> [String: Any] {
     guard let module = ModuleStore.shared.list().first(where: { $0.id == id }) else {
       throw ModuleStoreError.notFound(id)
     }
 
     if !module.nsfw, let query, !query.isEmpty {
-      let lookup = ShowLookup(query, query: nil, aliases: [], expected: nil, format: nil, id: 0)
-      let streams = await StreamResolver.resolveOnModule(module, lookup: lookup, episodes: [1])
-      let best = streams[1]?.map { StreamResolver.parseQuality($0.quality) }.max() ?? 0
-      return ["ok": best > 0, "message": best > 0
-        ? "Episode 1 opened at up to \(best)p."
-        : "No verified stream for episode 1. Check Health for details."]
+      let result = await StreamResolver.check(
+        module, lookup: ShowLookup(query, query: nil, aliases: aliases, expected: nil, format: format, id: anilistId))
+      return ["ok": result.ok, "message": result.message]
     }
 
     let scriptSource = try await ModuleStore.shared.loadScriptSource(for: id)

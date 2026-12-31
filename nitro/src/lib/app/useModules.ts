@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ExtraModuleCatalog, InstalledModule, ModuleCatalogEntry } from '@saizen/shared'
+import { searchAnime, type AnimeMedia } from '@/lib/anilist'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 import {
@@ -16,6 +17,7 @@ import {
   type ModuleFilterChip,
   type ModulesScope
 } from './modules'
+import { streamMetadata } from './episodes'
 import { resetModuleFilters, setModuleFilters, useModuleFilters } from './moduleFilters'
 
 function messageOf(e: unknown): string {
@@ -23,6 +25,21 @@ function messageOf(e: unknown): string {
 }
 
 export { isCatalogUrl }
+
+/** The show a typed title means: its exact name, or else the best-known match. Text rank alone can pick a spin-off. */
+export function pickNamed(media: AnimeMedia[], query: string): AnimeMedia | undefined {
+  const plain = (name?: string | null) => (name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  return media.find(({ title }) => [title.romaji, title.english, title.native].some((name) => plain(name) === plain(query))) ?? media[0]
+}
+
+/** Sources list a title under different names, so a test needs all of them. */
+async function testNames(query: string) {
+  if (!query) return {}
+  const media = await searchAnime(query, 1, { sort: 'POPULARITY_DESC' }).then(({ media }) => pickNamed(media, query), () => undefined)
+  if (!media) return {}
+  const { aliases, format } = streamMetadata(media)
+  return { aliases, format, anilistId: media.id }
+}
 
 export type InstallOutcome = { installed: string[]; failed: Array<{ name: string; reason: string }> }
 
@@ -186,7 +203,7 @@ export function useModules(scope: ModulesScope) {
     const query = filters.testQuery.trim()
     return run(id, async () => {
       try {
-        const result = await native.testModule!({ id, query: query || undefined })
+        const result = await native.testModule!({ id, query: query || undefined, ...(showNsfw ? {} : await testNames(query)) })
         return testResultMessage(result, query)
       } catch (e) {
         return testResultMessage({ ok: false, message: messageOf(e) }, query)

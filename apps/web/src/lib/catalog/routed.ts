@@ -229,8 +229,10 @@ export async function fetchWeekSchedule(opts?: {
   force?: boolean
   mode?: WeekScheduleMode
 }): Promise<WeekScheduleResult> {
+  const [anilistOn, malOn] = await Promise.all([isAnilistConnected(), isMalConnected()])
+  const watching = !anilistOn && malOn ? () => fetchViewerAnimeList(['CURRENT', 'REPEATING']) : undefined
   return withCatalogFallback(
-    () => alWeekSchedule(opts),
+    () => alWeekSchedule({ ...opts, watching }),
     async () => {
       const mode: WeekScheduleMode = opts?.mode === 'watching' ? 'watching' : 'season'
       let mediaIds: number[] | null = null

@@ -21,7 +21,8 @@ import {
   adultHitImage,
   adultHitTitle,
   adultHitUrl,
-  adultTitleHref
+  adultTitleHref,
+  allowedAdultHits
 } from '@/lib/adult/hits'
 import {
   adultGenreCatalog,
@@ -140,7 +141,7 @@ function AdultSearchInner() {
           })
           hits = Array.isArray(second) ? second : []
         }
-        if (current === requestId.current) setResults(hits)
+        if (current === requestId.current) setResults(allowedAdultHits(hits))
       } catch (e) {
         if (current !== requestId.current) return
         setError(e instanceof Error ? e.message : String(e))

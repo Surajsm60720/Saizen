@@ -92,7 +92,7 @@ export function Search() {
         </View>
         <IconButton symbol="line.3.horizontal.decrease" variant="glass" accessibilityLabel="Filters"
           layout={{ marginBottom: 14 }} onPress={() => nav.push('SearchFilters', {
-            payload: { filters: search.filters, signedIn: search.anilistOn, apply: applyFilters } satisfies FilterPayload,
+            payload: { filters: search.filters, signedIn: search.listOn, apply: applyFilters } satisfies FilterPayload,
           })} />
       </View>
       {search.chips.length > 0 && (

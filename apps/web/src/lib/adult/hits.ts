@@ -1,4 +1,5 @@
-import type { AdultSearchHit } from '@saizen/shared'
+import type { AdultHomeSection, AdultSearchHit } from '@saizen/shared'
+import { isBlockedAdultText } from './genres'
 
 export function adultHitTitle(hit: AdultSearchHit): string {
   const t = hit.title ?? hit.name
@@ -28,6 +29,16 @@ export function adultTitleHref(
     ...(image ? { image } : {})
   })
   return `/app/adult/title/?${q.toString()}`
+}
+
+export function allowedAdultHits(value: unknown): AdultSearchHit[] {
+  return Array.isArray(value) ? (value as AdultSearchHit[]).filter((hit) => !isBlockedAdultText(adultHitTitle(hit))) : []
+}
+
+export function allowedAdultSections(value: unknown): AdultHomeSection[] {
+  return (Array.isArray(value) ? (value as AdultHomeSection[]) : [])
+    .filter((section) => !isBlockedAdultText(`${section.title ?? ''} ${section.name ?? ''} ${section.id ?? ''}`))
+    .map((section) => ({ ...section, items: allowedAdultHits(section.items) }))
 }
 
 /** Prefer first-seen URL when the same title appears on multiple home rails. */

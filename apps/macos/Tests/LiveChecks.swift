@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Saizen
 
@@ -32,5 +33,48 @@ final class LiveChecks: XCTestCase {
         XCTAssertTrue(matched.contains { $0.id == anime.id })
         let seasonal = try await Catalog.fetch(.seasonal)
         XCTAssertFalse(seasonal.isEmpty)
+    }
+
+    /// Test all, on two sources installed only for this check in the tests' own sandbox.
+    @MainActor
+    func testSources() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SAIZEN_LIVE_CHECKS"] == "1")
+        try XCTSkipIf(!ModuleStore.shared.list().isEmpty, "Leaves installed sources alone")
+        let modules = Modules()
+        await modules.load()
+        let wanted = modules.catalog.filter { ["anihq", "allmanga"].contains($0.id) }
+        try XCTSkipIf(wanted.isEmpty, "Catalog unavailable")
+        await modules.install(wanted)
+        defer { for module in modules.installed { modules.change(module, remove: true) } }
+        // A short name has to find a source's longer one.
+        for query in ["Frieren", "Frieren: Beyond Journey's End", "No such title zzqx"] {
+            modules.test(modules.installed, query: query)
+            XCTAssertEqual(modules.testing.count, wanted.count)
+            for _ in 0..<240 where !modules.testing.isEmpty { try await Task.sleep(for: .milliseconds(500)) }
+            XCTAssertTrue(modules.testing.isEmpty)
+            for module in modules.installed {
+                let result = try XCTUnwrap(modules.results[module.id])
+                print("TEST SOURCE", query, "|", module.name, result.ok, result.message)
+                if query.hasPrefix("No such") { XCTAssertFalse(result.ok) }
+            }
+        }
+        for size in [NSSize(width: 1180, height: 800), NSSize(width: 720, height: 540)] {
+            let library = Library()
+            let view = NSHostingView(rootView: ModuleBrowser(modules: modules).environment(library.appearance)
+                .preferredColorScheme(.dark).tint(library.appearance.accent))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = view
+            window.setContentSize(size)
+            try await Task.sleep(for: .seconds(1))
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let picture = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+            picture.name = "Tested sources \(Int(size.width)).png"
+            picture.lifetime = .keepAlways
+            add(picture)
+        }
+        modules.test(modules.installed, query: "Frieren")
+        modules.stopTesting()
+        XCTAssertTrue(modules.testing.isEmpty)
     }
 }

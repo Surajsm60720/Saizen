@@ -50,6 +50,8 @@ export function Settings() {
           trailing={<View layout={{ width: 16, height: 16 }} style={{ background: accent, cornerRadius: 8 }} />} />
         <Row title="Playback & progress" symbol="play.rectangle.fill" symbolBackground="#e5484d" chevron
           onPress={() => nav.push('PlaybackSettings')} />
+        <Row title="Adult content" symbol="flame.fill" symbolBackground="#b4456e" value={adult ? 'On' : 'Off'} chevron
+          onPress={() => nav.push('AdultSettings')} />
       </Section>
       <Section header="About">
         <Row title="Changelog" symbol="clock.arrow.circlepath" symbolBackground="#636366" chevron onPress={() => nav.push('Changelog')} />

@@ -18,6 +18,7 @@ import {
   SheetTitle
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { searchAnime, type AnimeMedia } from '@/lib/anilist'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
 
@@ -45,6 +46,25 @@ function asCatalogList(value: unknown): ModuleCatalogEntry[] {
   return Array.isArray(value) ? (value as ModuleCatalogEntry[]) : []
 }
 
+/** The show a typed title means: its exact name, or else the best-known match. Text rank alone can pick a spin-off. */
+function pickNamed(media: AnimeMedia[], query: string): AnimeMedia | undefined {
+  const plain = (name?: string | null) => (name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  return media.find(({ title }) => [title.romaji, title.english, title.native].some((name) => plain(name) === plain(query))) ?? media[0]
+}
+
+/** Sources list a title under different names, so a test needs all of them. */
+async function testNames(query: string) {
+  if (!query) return {}
+  const media = await searchAnime(query, 1, { sort: 'POPULARITY_DESC' }).then(({ media }) => pickNamed(media, query), () => undefined)
+  if (!media) return {}
+  const { romaji, english, native } = media.title
+  return {
+    aliases: [romaji, english, ...(media.synonyms ?? []).slice(0, 2), native].filter((name): name is string => !!name?.trim()),
+    format: media.format ?? undefined,
+    anilistId: media.id
+  }
+}
+
 export type ModulesScope = 'sfw' | 'nsfw'
 
 export function ModulesManager({ scope }: { scope: ModulesScope }) {
@@ -57,7 +77,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [testQuery, setTestQuery] = useState(showNsfw ? 'Overflow' : 'Hyouge Mono')
+  const [testQuery, setTestQuery] = useState(showNsfw ? 'Overflow' : "Frieren: Beyond Journey's End")
   const [tab, setTab] = useState<'installed' | 'browse' | 'health'>('installed')
   const [enabledOnly, setEnabledOnly] = useState(false)
   const [streamTypeFilter, setStreamTypeFilter] = useState('all')
@@ -253,7 +273,8 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
     try {
       const result = await native.testModule({
         id,
-        query: testQuery.trim() || undefined
+        query: testQuery.trim() || undefined,
+        ...(showNsfw ? {} : await testNames(testQuery.trim()))
       })
       setStatus(`${name}: ${result.message}`)
       await refreshInstalled()
@@ -1036,7 +1057,7 @@ export function ModulesManager({ scope }: { scope: ModulesScope }) {
               <Input
                 id="test-query"
                 className="min-h-11"
-                placeholder={showNsfw ? 'Overflow' : 'Hyouge Mono'}
+                placeholder={showNsfw ? 'Overflow' : "Frieren: Beyond Journey's End"}
                 value={testQuery}
                 onChange={(e) => setTestQuery(e.target.value)}
               />

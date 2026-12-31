@@ -178,8 +178,12 @@ describe('search chips, modules, list edit', () => {
     expect(chips.map((c) => c.key)).toEqual(['genre:Action', 'year', 'list'])
     expect(removeChip(filters, 'year').seasonYear).toBeNull()
     const media = [{ id: 1 }, { id: 2 }] as never
-    expect(applyListMembership(media, 'any', [1])).toHaveLength(2)
-    expect(applyListMembership(media, 'in', [1]).map((m: { id: number }) => m.id)).toEqual([1])
+    expect(applyListMembership(media, 'any', [{ id: 1 }])).toHaveLength(2)
+    expect(applyListMembership(media, 'in', [{ id: 1 }]).map((m: { id: number }) => m.id)).toEqual([1])
+    // A MAL-only title keeps its MAL id, which AniList may use for something else.
+    const found = [{ id: 5, idMal: 50 }, { id: 6, idMal: 60 }] as never
+    expect(applyListMembership(found, 'in', [{ id: 5, idMal: 5 }, { id: 900, idMal: 60 }]).map((m: { id: number }) => m.id)).toEqual([6])
+    expect(applyListMembership(found, 'out', [{ id: 5, idMal: 5 }, { id: 900, idMal: 60 }]).map((m: { id: number }) => m.id)).toEqual([5])
   })
 
   test('module filters hide NSFW in the SFW scope and honor query/quality', () => {

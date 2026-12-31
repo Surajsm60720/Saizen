@@ -13,6 +13,7 @@ import {
   testResultMessage,
   visibleCatalog
 } from '../../src/lib/app/modules'
+import { pickNamed } from '../../src/lib/app/useModules'
 import { candidateKeys, stableOrder } from '../../src/lib/app/sourceOrder'
 import { activeJobs, groupLibrary, jobStatusLine, savedEpisodeLabel } from '../../src/lib/downloads/view'
 
@@ -75,7 +76,17 @@ describe('module catalog', () => {
     expect(installedHealthLabel({ attempts: 5, successes: 4, height: 1080, incomplete: false, last: 'ready' }))
       .toBe('Played 4 of 5 recent tries · Last try played · Up to 1080p')
     expect(testResultMessage({ ok: true, message: '', searchResults: 3 }, 'Frieren').message).toContain('3 matches')
-    expect(testResultMessage({ ok: false, message: 'Timed out' }, '').title).toBe('Source didn’t work')
+    expect(testResultMessage({ ok: true, message: 'Works. Episode 1 opened.' }, 'Frieren').message).toBe('Episode 1 opened.')
+    expect(testResultMessage({ ok: false, message: 'Timed out' }, '')).toEqual({ title: 'No video found', message: 'Timed out' })
+    expect(testResultMessage({ ok: false, message: 'x', searchResults: 0 }, 'Frieren').message).toBe('Doesn’t have “Frieren”. Try another title.')
+  })
+
+  test('a test title means the show itself, not a spin-off', () => {
+    const show = (id: number, romaji: string, english: string | null = null) => ({ id, title: { romaji, english } }) as never
+    const found = [show(3, 'Example 2nd Season'), show(2, 'Example: Minis'), show(1, 'Rei', 'Example: The Long Way’s End')]
+    expect(pickNamed(found, "example: the long way's end")?.id).toBe(1)
+    expect(pickNamed(found, 'exam')?.id).toBe(3)
+    expect(pickNamed([], 'exam')).toBeUndefined()
   })
 
   test('catalog addresses are told apart from scripts', () => {

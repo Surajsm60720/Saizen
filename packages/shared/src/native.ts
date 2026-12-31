@@ -160,6 +160,10 @@ export interface SaizenNative {
   testModule?(options: {
     id: string
     query?: string
+    /** The title's other names, so a source that lists one of them still matches. */
+    aliases?: string[]
+    format?: string
+    anilistId?: number
   }): Promise<{
     ok: boolean
     message: string

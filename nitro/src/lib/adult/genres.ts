@@ -1,11 +1,18 @@
 import type { AdultGenre } from '@saizen/shared'
 
+/** Sexual content about minors is never listed, searched or shown, whatever a source sends. */
+const BLOCKED = /\b(loli\w*|shota\w*|shoutacon|(pre-?)?teens?|under-?age|minors?|child|children|kids?|toddlers?|(middle|high|elementary)?[\s_-]*school[\s_-]*(girl|boy|kid)s?)\b/i
+
+export function isBlockedAdultText(text: string): boolean {
+  return BLOCKED.test(text)
+}
+
 /**
  * Canonical Adult genre/tag catalog scraped from the four NSFW sources
  * (hstream.moe tags[], hentaimama.io /genre/*, hentaihaven.com /tag/*,
  * haho.moe genre: search operators). Soft AniList tropes intentionally omitted.
  *
- * Excluded: CSAM-adjacent tags (loli / shota / shoutacon) and tech-only
+ * Excluded: anything about minors (see `isBlockedAdultText`) and tech-only
  * quality chips (4K / 48fps / LQ).
  */
 export const FALLBACK_ADULT_GENRES: string[] = [
@@ -99,7 +106,6 @@ export const FALLBACK_ADULT_GENRES: string[] = [
   'Rimjob',
   'Romance',
   'Scat',
-  'School Girl',
   'Sci-Fi',
   'Shimapan',
   'Small Boobs',
@@ -147,14 +153,13 @@ export const ADULT_HOME_RAILS: Array<{ title: string; query: string }> = [
   { title: 'New releases', query: 'order:recently-released' },
   { title: 'Most viewed', query: 'order:view-count' },
   { title: 'Uncensored', query: 'order:view-count+tag:uncensored' },
-  { title: 'School Girl', query: 'School Girl' },
+  { title: 'Vanilla', query: 'Vanilla' },
   { title: 'Yuri', query: 'Yuri' }
 ]
 
 /** Genre-only subset (chips / legacy). */
 export const ADULT_HOME_RAIL_GENRES: string[] = [
   'Uncensored',
-  'School Girl',
   'Yuri',
   'Vanilla',
   'NTR'
@@ -194,7 +199,7 @@ export function normalizeAdultGenres(raw: AdultGenre[] | undefined | null): stri
   const seen = new Set<string>()
   for (const g of raw ?? []) {
     const name = (g.name ?? g.id ?? '').toString().trim()
-    if (!name) continue
+    if (!name || isBlockedAdultText(name)) continue
     const key = name.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
@@ -235,7 +240,8 @@ export function countAdultSearchFilters(f: AdultSearchFilters): number {
  */
 export function buildAdultSearchQuery(term: string, filters: AdultSearchFilters): string {
   const text = term.trim()
-  const genres = filters.genres.map((g) => g.trim()).filter(Boolean)
+  if (isBlockedAdultText(text)) return ''
+  const genres = filters.genres.map((g) => g.trim()).filter((g) => g && !isBlockedAdultText(g))
   if (!text && genres.length === 0) return ''
   if (!text && genres.length === 1) return genres[0]
   if (!text) return genres.join(' | ')

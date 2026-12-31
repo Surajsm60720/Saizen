@@ -312,8 +312,11 @@ final class Modules {
     let adult: Bool
     private(set) var installed: [InstalledModule] = []
     private(set) var extra = ModuleLibraryClient.extraCatalogURLs()
-    var testResult: String?
-    var testing: String?
+    private(set) var testing: Set<String> = []
+    private(set) var results: [String: (ok: Bool, message: String)] = [:]
+    /// When the source list last loaded in full.
+    private(set) var checkedAt: Date?
+    @ObservationIgnored private var testRun: Task<Void, Never>?
 
     init(adult: Bool = false) {
         self.adult = adult
@@ -340,6 +343,7 @@ final class Modules {
             guard !Task.isCancelled else { return }
             unavailableCatalogs = result.unavailable
             catalog = eligible(result.entries)
+            if !catalog.isEmpty { checkedAt = .now }
         } while reloadAfter
     }
 
@@ -391,14 +395,59 @@ final class Modules {
         catch { self.error = "Couldn’t reorder modules." }
     }
 
-    func test(_ module: InstalledModule, query: String) async {
-        guard testing == nil else { return }
-        testing = module.id
-        defer { testing = nil }
-        let lookup = ShowLookup(query, query: nil, aliases: [], expected: nil, format: nil, id: 0)
-        let found = await StreamResolver.resolveOnModule(module, lookup: lookup, episodes: [1])
-        let height = found[1]?.map { StreamResolver.parseQuality($0.quality) }.max() ?? 0
-        testResult = height > 0 ? "Episode 1 opened at \(height)p." : "No verified source for episode 1."
+    /// Tests four sources at a time and shows each result as it arrives.
+    func test(_ modules: [InstalledModule], query: String) {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard testing.isEmpty, !modules.isEmpty, !query.isEmpty else { return }
+        testing = Set(modules.map(\.id))
+        for module in modules { results[module.id] = nil }
+        testRun = Task {
+            // Sources list a title under different names, so a test needs all of them.
+            // The exact name, or else the best-known match: text rank alone can pick a spin-off.
+            let matches = adult ? [] : (try? await Catalog.fetch(.popular, search: query)) ?? []
+            func plain(_ name: String) -> String { name.lowercased().filter { $0.isLetter || $0.isNumber } }
+            let anime = matches.first { [$0.title.romaji, $0.title.english, $0.title.native].contains { plain($0 ?? "") == plain(query) } }
+                ?? matches.first
+            let lookup = ShowLookup(query, query: nil, aliases: anime?.aliases ?? [], expected: nil,
+                                    format: anime?.format, id: anime?.id ?? 0)
+            await withTaskGroup(of: (String, (ok: Bool, message: String)).self) { group in
+                var waiting = modules[...]
+                func start() {
+                    guard !Task.isCancelled, let module = waiting.popFirst() else { return }
+                    group.addTask { [adult] in
+                        (module.id, adult ? await Self.search(module, query) : await StreamResolver.check(module, lookup: lookup))
+                    }
+                }
+                for _ in 0..<4 { start() }
+                while let (id, result) = await group.next() {
+                    guard !Task.isCancelled else { continue }
+                    testing.remove(id)
+                    results[id] = result
+                    start()
+                }
+            }
+            if !Task.isCancelled { testing = [] }
+        }
+    }
+
+    func stopTesting() {
+        testRun?.cancel()
+        testing = []
+    }
+
+    /// Adult sources are only searched. Nothing about them is recorded.
+    private nonisolated static func search(_ module: InstalledModule, _ query: String) async -> (ok: Bool, message: String) {
+        do {
+            let code = try await ModuleStore.shared.loadScriptSource(for: module.id)
+            let session = try ModuleResolveSession(moduleId: module.id, scriptSource: code,
+                                                   baseURL: module.baseUrl.flatMap(URL.init(string:)))
+            defer { session.teardown() }
+            let count = try await session.searchResults(query).count
+            if count == 0 { return (false, "Doesn’t have “\(query)”. Try another title.") }
+            return (true, count == 1 ? "Works. Found 1 title." : "Works. Found \(count) titles.")
+        } catch {
+            return (false, "The source didn’t respond. Try again, or update it.")
+        }
     }
 
     /// The sources the catalog brought, or nil when it couldn't be read.
@@ -423,6 +472,7 @@ final class Modules {
         do {
             if remove {
                 try ModuleStore.shared.remove(id: module.id)
+                results[module.id] = nil
             } else {
                 try ModuleStore.shared.setEnabled(id: module.id, enabled: !module.enabled)
             }

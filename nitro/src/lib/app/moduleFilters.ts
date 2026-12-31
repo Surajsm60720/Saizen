@@ -11,7 +11,7 @@ export type ModuleFilterState = {
   testQuery: string
 }
 
-const DEFAULT_TEST: Record<ModulesScope, string> = { sfw: 'Hyouge Mono', nsfw: 'Overflow' }
+const DEFAULT_TEST: Record<ModulesScope, string> = { sfw: "Frieren: Beyond Journey's End", nsfw: 'Overflow' }
 
 export function defaultModuleFilters(scope: ModulesScope): ModuleFilterState {
   return { enabledOnly: false, streamType: 'all', quality: 'all', language: 'all', workingOnly: false, testQuery: DEFAULT_TEST[scope] }

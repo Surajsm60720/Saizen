@@ -140,7 +140,7 @@ export async function installSaizenBridge(): Promise<void> {
     removeExtraModuleCatalog(o: { url: string }): Promise<{ catalogs: ExtraModuleCatalog[] }>
     installModule(o: InstallModuleOptions): Promise<{ modules: InstalledModule[] }>
     installModuleFromUrl(o: InstallModuleFromUrlOptions): Promise<{ modules: InstalledModule[] }>
-    testModule(o: { id: string; query?: string }): Promise<{
+    testModule(o: { id: string; query?: string; aliases?: string[]; format?: string; anilistId?: number }): Promise<{
       ok: boolean
       message: string
       searchResults?: number
