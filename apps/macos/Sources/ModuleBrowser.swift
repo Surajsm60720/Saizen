@@ -555,20 +555,46 @@ struct ModuleBrowser: View {
         }
     }
 
+    static func healthReasonLabel(last: String?, height: Int, incomplete: Bool) -> String {
+        switch last {
+        case nil:
+            return "Not used yet"
+        case "ready":
+            let base = height > 0 ? "Last check opened at \(height)p" : "Last check opened a video"
+            return incomplete ? "\(base) (partial)" : base
+        case "timeout":
+            return "Last check timed out before a video opened"
+        case "no_match", "search_empty":
+            return "Last check couldn’t match the title on this source"
+        case "no_episode", "episodes_empty":
+            return "Last check found the show, but not the episode"
+        case "no_stream", "streams_empty":
+            return "Last check returned no playable video link"
+        case "probe_failed", "bad_stream":
+            return "Last check got a video link that failed to open"
+        case "script_error", "error":
+            return "Last check hit a script error — try updating this source"
+        default:
+            return "Last check failed (\(last!.replacingOccurrences(of: "_", with: " ")))"
+        }
+    }
+
     private func healthRow(_ module: InstalledModule, _ snapshot: [String: Any]?) -> some View {
         let attempts = snapshot?["attempts"] as? Int ?? 0
         let successes = snapshot?["successes"] as? Int ?? 0
+        let failures = max(0, attempts - successes)
         let height = snapshot?["height"] as? Int ?? 0
+        let incomplete = snapshot?["incomplete"] as? Bool ?? false
         let last = snapshot?["last"] as? String
-        let lastLabel = last == nil ? "Not used yet" : last == "ready" ? (height > 0 ? "Last check opened at \(height)p" : "Last check opened a video")
-            : "Last check found no video"
+        let lastLabel = Self.healthReasonLabel(last: last, height: height, incomplete: incomplete)
+        let rate = attempts > 0 ? Int((Double(successes) / Double(attempts) * 100).rounded()) : 0
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Text(module.name).font(.ui(14))
                 if !module.enabled { Text("Off").font(.ui(12)).foregroundStyle(Color.text2) }
                 Spacer()
                 if attempts > 0 {
-                    Text("\(successes) of \(attempts) passed").font(.ui(13)).foregroundStyle(Color.text2).monospacedDigit()
+                    Text("\(successes)/\(attempts) passed (\(rate)%)").font(.ui(13)).foregroundStyle(Color.text2).monospacedDigit()
                 }
                 testButton(module)
             }
@@ -576,7 +602,11 @@ struct ModuleBrowser: View {
                 ProgressBar(value: Double(successes) / Double(attempts)).accessibilityHidden(true)
             }
             if let result = modules.results[module.id] { resultLine(result) }
-            else { Text(lastLabel).font(.ui(12)).foregroundStyle(Color.text2) }
+            else {
+                Text(failures > 0 && last == "ready" ? "\(lastLabel) · \(failures) recent failure\(failures == 1 ? "" : "s")" : lastLabel)
+                    .font(.ui(12))
+                    .foregroundStyle(last != nil && last != "ready" ? Color.orange : Color.text2)
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .accessibilityElement(children: .contain)
