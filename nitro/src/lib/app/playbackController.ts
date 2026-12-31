@@ -46,6 +46,8 @@ export type PlaybackSnapshot = {
   selected: EpisodeItem | null
   candidates: StreamCandidate[]
   searching: boolean
+  /** Playing a source ended the search before every source was checked. */
+  stopped: boolean
   playing: boolean
   status: string
   sheetOpen: boolean
@@ -60,6 +62,7 @@ const emptySnapshot = (): PlaybackSnapshot => ({
   selected: null,
   candidates: [],
   searching: false,
+  stopped: false,
   playing: false,
   status: '',
   sheetOpen: false,
@@ -128,8 +131,14 @@ class PlaybackController {
     this.patch({ media: context.media })
   }
 
+  /** Leaves the connection to whatever comes next, on slow networks above all. */
+  private stopSearching() {
+    if (this.snapshot.searching) void getNative().stopResolving?.().catch(() => {})
+  }
+
   cancel() {
     this.requestId += 1
+    this.stopSearching()
     this.patch({
       selected: null,
       candidates: [],
@@ -147,6 +156,7 @@ class PlaybackController {
       return
     }
     this.requestId += 1
+    this.stopSearching()
     this.patch({
       sheetOpen: false,
       searching: false,
@@ -217,6 +227,7 @@ class PlaybackController {
       sheetOpen: true,
       candidates: [],
       searching: true,
+      stopped: false,
       autoPlay: automatic,
       status: `Checking streams for episode ${ep.number}…`
     })
@@ -259,7 +270,7 @@ class PlaybackController {
       if (!native.isApp || !native.resolveStreams || !native.listModules) {
         this.patch({
           candidates: [],
-          status: 'Module streams need the iOS app (bridge not ready)',
+          status: 'Sources need the iPhone app.',
           searching: false
         })
         return
@@ -273,7 +284,7 @@ class PlaybackController {
       if (!enabled.length) {
         this.patch({
           candidates: [],
-          status: 'Install modules in Settings → Modules',
+          status: 'Add a source in Settings → Modules.',
           searching: false
         })
         return
@@ -295,7 +306,7 @@ class PlaybackController {
       const list = candidates ?? []
       this.patch({
         candidates: list,
-        status: list.length ? '' : 'No source passed the playback check. Try another module.',
+        status: list.length ? '' : 'None of your sources had this episode.',
         searching: false
       })
       await this.maybeAutoPlay(request)
@@ -426,7 +437,10 @@ class PlaybackController {
     const request = ++this.requestId
     this.playingContext = context
     this.playingLibrary = null
-    this.patch({ searching: false, playing: true, status: `Starting: ${startLabel}` })
+    this.patch({
+      stopped: this.snapshot.stopped || this.snapshot.searching,
+      searching: false, playing: true, status: `Starting: ${startLabel}`
+    })
     try {
       const native = getNative()
       if (!native.isApp || !native.playStream) {

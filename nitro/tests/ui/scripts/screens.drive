@@ -1,0 +1,43 @@
+# Settings hub, Modules (browse, filters, catalogs, add sheet), Downloads, Appearance, Playback, Changelog.
+# Installs nothing and starts no downloads.
+launch
+wait 2
+tap More
+waitfor "Playback & progress" 10
+screenshot settings
+tap Modules
+waitfor "Search sources" 10
+tap Browse
+waitfor contains:sources 15
+wait 1
+screenshot modules-browse
+tap Filters
+waitfor "Working today only" 8
+screenshot module-filters
+tap Done
+waitfor "Search sources" 8
+tap Catalogs
+waitfor "Add a catalog" 8
+screenshot modules-catalogs
+tap "Install from an address"
+waitfor "https://…/source.js" 8
+screenshot module-add
+tap Close
+waitfor "Add a catalog" 8
+back
+waitfor "Playback & progress" 8
+tap Downloads
+waitfor Preferences 10
+screenshot downloads
+back
+tap Appearance
+waitfor "Custom color" 8
+screenshot appearance
+back
+tap "Playback & progress"
+waitfor "Tap to seek" 8
+screenshot playback
+back
+tap Changelog
+waitfor "Earlier versions" 8
+screenshot changelog

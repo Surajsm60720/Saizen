@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ExtraModuleCatalog, InstalledModule, ModuleCatalogEntry } from '@saizen/shared'
 import { getNative } from '@/lib/native'
 import { whenBridgeReady } from '@/lib/native/ready'
@@ -10,24 +10,35 @@ import {
   filterInstalled,
   isNsfwEntry,
   moduleFilterChips,
+  isCatalogUrl,
+  testResultMessage,
+  type ModuleFilterChip,
   type ModulesScope
 } from './modules'
+import { resetModuleFilters, setModuleFilters, useModuleFilters } from './moduleFilters'
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+export { isCatalogUrl }
+
+export type InstallOutcome = { installed: string[]; failed: Array<{ name: string; reason: string }> }
 
 export function useModules(scope: ModulesScope) {
   const showNsfw = scope === 'nsfw'
+  const filters = useModuleFilters(scope)
   const [installed, setInstalled] = useState<InstalledModule[]>([])
   const [catalog, setCatalog] = useState<ModuleCatalogEntry[]>([])
   const [extraCatalogs, setExtraCatalogs] = useState<ExtraModuleCatalog[]>([])
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [status, setStatus] = useState('')
+  const [catalogError, setCatalogError] = useState('')
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [testQuery, setTestQuery] = useState(showNsfw ? 'Overflow' : 'Hyouge Mono')
-  const [enabledOnly, setEnabledOnly] = useState(false)
-  const [streamTypeFilter, setStreamTypeFilter] = useState('all')
-  const [qualityFilter, setQualityFilter] = useState('all')
   const [bridgeReady, setBridgeReady] = useState(false)
+  const busy = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -39,19 +50,9 @@ export function useModules(scope: ModulesScope) {
     }
   }, [])
 
-  useEffect(() => {
-    if (showNsfw) {
-      setTestQuery((q) => (q.trim().toLowerCase() === 'naruto' || !q.trim() ? 'Overflow' : q))
-    }
-  }, [showNsfw])
-
   const refreshInstalled = useCallback(async () => {
     const native = getNative()
-    if (!native.listModules) {
-      setInstalled([])
-      return
-    }
-    setInstalled(asModuleList(await native.listModules()))
+    setInstalled(native.listModules ? asModuleList(await native.listModules()) : [])
   }, [])
 
   const loadAll = useCallback(async () => {
@@ -59,8 +60,7 @@ export function useModules(scope: ModulesScope) {
     setLoading(true)
     setError('')
     try {
-      if (native.listModules) setInstalled(asModuleList(await native.listModules()))
-      else setInstalled([])
+      await refreshInstalled()
       if (native.listExtraModuleCatalogs) {
         try {
           const catalogs = await native.listExtraModuleCatalogs()
@@ -72,274 +72,245 @@ export function useModules(scope: ModulesScope) {
       if (native.browseModuleCatalog) {
         try {
           setCatalog(asCatalogList(await native.browseModuleCatalog()))
+          setCatalogError('')
         } catch (e) {
-          setCatalog([])
-          setError(e instanceof Error ? e.message : String(e))
+          setCatalogError(messageOf(e))
         }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(messageOf(e))
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
-  }, [])
+  }, [refreshInstalled])
 
   useEffect(() => {
     if (bridgeReady) void loadAll()
   }, [bridgeReady, loadAll])
 
+  /** Runs one action at a time and keeps the list fresh afterwards. */
+  async function run<T>(id: string, work: () => Promise<T>): Promise<T | undefined> {
+    if (busy.current) return undefined
+    busy.current = true
+    setBusyId(id)
+    setError('')
+    try {
+      return await work()
+    } catch (e) {
+      setError(messageOf(e))
+      try {
+        await refreshInstalled()
+      } catch {
+        /* keep the last list */
+      }
+      return undefined
+    } finally {
+      busy.current = false
+      setBusyId(null)
+    }
+  }
+
+  const scopedInstalled = useMemo(() => installed.filter((m) => isNsfwEntry(m) === showNsfw), [installed, showNsfw])
   const filteredInstalled = useMemo(
-    () => filterInstalled(installed, { scope, query: search, enabledOnly }),
-    [installed, scope, search, enabledOnly]
+    () => filterInstalled(installed, { scope, query: search, enabledOnly: filters.enabledOnly }),
+    [installed, scope, search, filters.enabledOnly]
   )
   const filteredCatalog = useMemo(
-    () => filterCatalog(catalog, { scope, query: search, streamType: streamTypeFilter, quality: qualityFilter }),
-    [catalog, scope, search, streamTypeFilter, qualityFilter]
+    () =>
+      filterCatalog(catalog, {
+        scope,
+        query: search,
+        streamType: filters.streamType,
+        quality: filters.quality,
+        language: filters.language,
+        workingOnly: filters.workingOnly
+      }),
+    [catalog, scope, search, filters.streamType, filters.quality, filters.language, filters.workingOnly]
   )
   const options = useMemo(() => catalogFilterOptions(catalog, scope), [catalog, scope])
-  const chips = useMemo(
-    () => moduleFilterChips({ enabledOnly, streamType: streamTypeFilter, quality: qualityFilter }),
-    [enabledOnly, streamTypeFilter, qualityFilter]
-  )
+  const chips = useMemo(() => moduleFilterChips(filters), [filters])
+  const installedIds = useMemo(() => new Set(installed.map((m) => m.id)), [installed])
+  const catalogById = useMemo(() => new Map(catalog.map((entry) => [entry.id, entry])), [catalog])
+
+  function removeChip(key: ModuleFilterChip['key']) {
+    if (key === 'enabled') setModuleFilters(scope, { enabledOnly: false })
+    if (key === 'stream') setModuleFilters(scope, { streamType: 'all' })
+    if (key === 'quality') setModuleFilters(scope, { quality: 'all' })
+    if (key === 'language') setModuleFilters(scope, { language: 'all' })
+    if (key === 'working') setModuleFilters(scope, { workingOnly: false })
+  }
 
   async function toggle(id: string, enabled: boolean) {
     const native = getNative()
     if (!native.setModuleEnabled) return
-    setBusyId(id)
-    setStatus('')
-    try {
-      await native.setModuleEnabled(id, enabled)
+    await run(id, async () => {
+      await native.setModuleEnabled!(id, enabled)
       await refreshInstalled()
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusyId(null)
-    }
+    })
   }
 
-  async function remove(id: string) {
+  /** False when it failed or another change is still running. */
+  async function remove(id: string): Promise<boolean> {
     const native = getNative()
-    if (!native.removeModule) return
-    setBusyId(id)
-    setStatus('')
-    try {
-      await native.removeModule(id)
+    if (!native.removeModule) return false
+    return (await run(id, async () => {
+      await native.removeModule!(id)
       await refreshInstalled()
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e))
-      try {
-        await refreshInstalled()
-      } catch {
-        /* ignore */
-      }
-    } finally {
-      setBusyId(null)
-    }
+      return true
+    })) ?? false
   }
 
+  /** Swaps a source with its neighbour in this scope. Other-scope sources keep their places. */
   async function move(id: string, dir: -1 | 1) {
     const native = getNative()
     if (!native.reorderModules) return
-    const sourceOrder = installed.filter((m) => isNsfwEntry(m) === showNsfw)
     const ids = installed.map((m) => m.id)
+    const current = scopedInstalled.findIndex((m) => m.id === id)
+    const adjacent = scopedInstalled[current + dir]
     const idx = ids.indexOf(id)
-    const current = sourceOrder.findIndex((m) => m.id === id)
-    const adjacent = sourceOrder[current + dir]
-    if (!adjacent) return
-    const swap = ids.indexOf(adjacent.id)
-    if (idx < 0 || swap < 0 || swap >= ids.length) return
+    const swap = adjacent ? ids.indexOf(adjacent.id) : -1
+    if (current < 0 || idx < 0 || swap < 0) return
     ;[ids[idx], ids[swap]] = [ids[swap]!, ids[idx]!]
-    setBusyId(id)
-    try {
-      await native.reorderModules(ids)
-      await refreshInstalled()
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : String(e))
+    await run(id, async () => {
+      const next = await native.reorderModules!(ids)
+      if (Array.isArray(next) && next.length) setInstalled(asModuleList(next))
+      else await refreshInstalled()
+    })
+  }
+
+  async function testModule(id: string): Promise<{ title: string; message: string } | undefined> {
+    const native = getNative()
+    if (!native.testModule) return { title: 'Can’t test here', message: 'Testing sources needs the iPhone app.' }
+    const query = filters.testQuery.trim()
+    return run(id, async () => {
       try {
-        await refreshInstalled()
-      } catch {
-        /* ignore */
+        const result = await native.testModule!({ id, query: query || undefined })
+        return testResultMessage(result, query)
+      } catch (e) {
+        return testResultMessage({ ok: false, message: messageOf(e) }, query)
+      } finally {
+        await refreshInstalled().catch(() => {})
       }
-    } finally {
-      setBusyId(null)
-    }
+    })
   }
 
-  async function testModule(id: string, name: string) {
+  async function installOne(entry: ModuleCatalogEntry) {
     const native = getNative()
-    if (!native.testModule) {
-      setStatus('Module testing needs the iOS app')
-      return
+    if (!native.installModule) throw new Error('Installing sources needs the iPhone app.')
+    if (isNsfwEntry(entry) !== showNsfw) {
+      throw new Error(showNsfw ? 'This source belongs in Settings → Modules.' : 'This source belongs in Adult → Modules.')
     }
-    setBusyId(id)
-    setError('')
-    setStatus(`Testing ${name}…`)
-    try {
-      const result = await native.testModule({ id, query: testQuery.trim() || undefined })
-      setStatus(`${name}: ${result.message}`)
-      await refreshInstalled()
-    } catch (e) {
-      setStatus(`${name}: ${e instanceof Error ? e.message : String(e)}`)
-    } finally {
-      setBusyId(null)
-    }
+    if (!entry.scriptUrl.toLowerCase().startsWith('https://')) throw new Error('This source doesn’t use a secure address.')
+    const next = await native.installModule({
+      id: entry.id,
+      scriptUrl: entry.scriptUrl,
+      sourceName: entry.sourceName,
+      baseUrl: entry.baseUrl ?? undefined,
+      streamType: entry.streamType ?? undefined,
+      status: entry.status ?? undefined,
+      type: entry.type ?? undefined,
+      quality: entry.quality ?? undefined,
+      nsfw: isNsfwEntry(entry) || undefined
+    })
+    if (Array.isArray(next) && next.length) setInstalled(asModuleList(next))
   }
 
-  async function installEntry(entry: ModuleCatalogEntry) {
-    const native = getNative()
-    if (!native.installModule) return
-    setBusyId(entry.id)
-    setStatus(`Installing ${entry.sourceName}…`)
-    setError('')
-    try {
-      if (isNsfwEntry(entry) && !showNsfw) {
-        setError('NSFW modules belong on Adult → Modules (enable Adult Mode first).')
-        return
+  /** Installs or updates several catalog sources, one after another. */
+  async function installEntries(entries: ModuleCatalogEntry[]): Promise<InstallOutcome | undefined> {
+    if (!entries.length) return { installed: [], failed: [] }
+    return run(entries.length === 1 ? entries[0]!.id : 'batch', async () => {
+      const outcome: InstallOutcome = { installed: [], failed: [] }
+      for (const entry of entries) {
+        try {
+          await installOne(entry)
+          outcome.installed.push(entry.sourceName)
+        } catch (e) {
+          outcome.failed.push({ name: entry.sourceName, reason: messageOf(e) })
+        }
       }
-      if (!isNsfwEntry(entry) && showNsfw) {
-        setError('SFW modules belong on Settings → Modules.')
-        return
-      }
-      await native.installModule({
-        id: entry.id,
-        scriptUrl: entry.scriptUrl,
-        sourceName: entry.sourceName,
-        baseUrl: entry.baseUrl ?? undefined,
-        streamType: entry.streamType ?? undefined,
-        status: entry.status ?? undefined,
-        type: entry.type ?? undefined,
-        quality: entry.quality ?? undefined,
-        nsfw: isNsfwEntry(entry) || undefined
-      })
-      await refreshInstalled()
-      setStatus(`Installed ${entry.sourceName}`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      try {
-        await refreshInstalled()
-      } catch {
-        /* ignore */
-      }
-    } finally {
-      setBusyId(null)
-    }
+      await refreshInstalled().catch(() => {})
+      return outcome
+    })
   }
 
-  async function installFromUrl(url: string, name?: string) {
+  /** Installs a module script from an address. Catalog addresses are added as catalogs instead. */
+  async function installFromUrl(url: string, name?: string): Promise<'module' | 'catalog' | undefined> {
     const native = getNative()
-    if (!url.toLowerCase().startsWith('https://')) {
-      setError('URL must be https://')
-      return
+    const trimmed = url.trim()
+    if (!trimmed.toLowerCase().startsWith('https://')) {
+      setError('Use an address that starts with https://')
+      return undefined
     }
-    if (url.toLowerCase().endsWith('.json') || url.toLowerCase().includes('/index.json')) {
-      await addExtraCatalog(url)
-      return
+    if (isCatalogUrl(trimmed)) {
+      const added = await addExtraCatalog(trimmed)
+      return added ? 'catalog' : undefined
     }
-    if (!native.installModuleFromUrl) return
-    setBusyId('custom')
-    setError('')
-    setStatus('Installing custom module…')
-    try {
-      setInstalled(
-        asModuleList(
-          await native.installModuleFromUrl({
-            url,
-            name: name?.trim() || undefined,
-            nsfw: showNsfw || undefined
-          })
-        )
-      )
-      setStatus('Installed custom module')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      try {
-        await refreshInstalled()
-      } catch {
-        /* ignore */
-      }
-    } finally {
-      setBusyId(null)
-    }
+    if (!native.installModuleFromUrl) return undefined
+    return run('custom', async () => {
+      setInstalled(asModuleList(await native.installModuleFromUrl!({ url: trimmed, name: name?.trim() || undefined, nsfw: showNsfw || undefined })))
+      return 'module' as const
+    })
   }
 
-  async function addExtraCatalog(catalogUrl: string) {
+  /** Adds a catalog and returns the sources it brought for this scope. */
+  async function addExtraCatalog(catalogUrl: string): Promise<ModuleCatalogEntry[] | undefined> {
     const native = getNative()
-    if (!native.addExtraModuleCatalog) return
+    if (!native.addExtraModuleCatalog) return undefined
     const url = catalogUrl.trim()
     if (!url.toLowerCase().startsWith('https://')) {
-      setError('Catalog URL must be https://')
-      return
+      setError('Use an address that starts with https://')
+      return undefined
     }
-    setBusyId('extra-catalog')
-    setError('')
-    setStatus('Adding catalog…')
-    try {
-      const { catalogs, entries } = await native.addExtraModuleCatalog(url)
+    return run('extra-catalog', async () => {
+      const { catalogs, entries } = await native.addExtraModuleCatalog!(url)
       setExtraCatalogs(catalogs)
       const ids = new Set(entries.map((entry) => entry.id))
       setCatalog((current) => [...current.filter((entry) => !ids.has(entry.id)), ...entries])
-      if (showNsfw) {
-        for (const entry of entries.filter(isNsfwEntry)) await installEntry(entry)
-      } else {
-        setStatus('Catalog added. Open Browse to install its sources.')
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusyId(null)
-    }
+      return entries.filter((entry) => isNsfwEntry(entry) === showNsfw)
+    })
   }
 
-  async function removeExtraCatalog(url: string) {
+  async function removeExtraCatalog(url: string): Promise<boolean> {
     const native = getNative()
-    if (!native.removeExtraModuleCatalog) return
-    setBusyId(url)
-    setError('')
-    try {
-      setExtraCatalogs(await native.removeExtraModuleCatalog(url))
+    if (!native.removeExtraModuleCatalog) return false
+    return (await run(url, async () => {
+      setExtraCatalogs(await native.removeExtraModuleCatalog!(url))
       if (native.browseModuleCatalog) setCatalog(asCatalogList(await native.browseModuleCatalog()))
-      setStatus('Catalog removed')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusyId(null)
-    }
+      return true
+    })) ?? false
   }
 
   return {
-    installed,
+    installed: scopedInstalled,
     catalog,
     extraCatalogs,
     loading,
+    loaded,
     busyId,
-    status,
+    catalogError,
     error,
+    clearError: () => setError(''),
     search,
     setSearch,
-    testQuery,
-    setTestQuery,
-    enabledOnly,
-    setEnabledOnly,
-    streamTypeFilter,
-    setStreamTypeFilter,
-    qualityFilter,
-    setQualityFilter,
+    filters,
+    setFilters: (patch: Parameters<typeof setModuleFilters>[1]) => setModuleFilters(scope, patch),
+    clearFilters: () => resetModuleFilters(scope),
+    removeChip,
+    chips,
     filteredInstalled,
     filteredCatalog,
     streamTypeOptions: options.streamTypes,
     qualityOptions: options.qualities,
-    chips,
-    clearFilters: () => {
-      setEnabledOnly(false)
-      setStreamTypeFilter('all')
-      setQualityFilter('all')
-    },
+    languageOptions: options.languages,
+    installedIds,
+    catalogById,
     loadAll,
     toggle,
     remove,
     move,
     testModule,
-    installEntry,
+    installEntries,
     installFromUrl,
     addExtraCatalog,
     removeExtraCatalog,

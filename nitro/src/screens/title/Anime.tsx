@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import type { ListEditPayload } from './sheets'
 import { displayTitle, formatSource, mainStudioName, stripHtml } from '@/lib/anilist'
 import { useTitle } from '@/lib/app/useTitle'
 import { getPlaybackController } from '@/lib/app/playbackController'
-import { usePlayback } from '@/lib/app/hooks'
 import { groupCredits } from '@/lib/app/people'
 import { openMedia, useNav, useParams } from '@/nav/routes'
 import { CreditRail, PeopleRail } from '../browse/profile'
 import {
   Button, DetailHeader, EmptyState, Facts, IconButton, Prose, Row,
-  Screen, SectionHeader, SegmentedControl, SheetScreen, Spinner, Text, Thumbnail, ToggleRow, View,
-  clipboardSet, toast,
+  Screen, SectionHeader, SegmentedControl, Spinner, Thumbnail, ToggleRow, View,
+  clipboardSet, menu, toast,
 } from '@/ui'
 
 const tabs = { overview: 'Episodes', about: 'About', franchise: 'Relations' } as const
@@ -44,6 +44,24 @@ export function Anime() {
     { label: 'Source', value: formatSource(media.source) ?? '' },
     { label: 'Genres', value: media.genres?.join(', ') ?? '' },
   ].filter(row => row.value)
+  const listLabel = title.listEntry ? 'Edit list entry' : 'Add to list'
+  const openList = () => nav.push('ListEdit', {
+    payload: { media, hint: title.listEntry, connected: title.listConnected, onSaved: title.setListEntry } satisfies ListEditPayload,
+  })
+  const openCollections = () => nav.push('Collections', {
+    payload: { item: { id: media.id, title: name, cover: media.coverImage?.large ?? null } },
+  })
+  const openDownloads = () => nav.push('DownloadPicker', { payload: { context } })
+  const more = async () => {
+    const choice = await menu(name, [
+      { id: 'list', title: listLabel, symbol: title.listEntry ? 'checkmark.circle' : 'plus.circle' },
+      { id: 'collections', title: 'Add to a collection', symbol: 'rectangle.stack.badge.plus' },
+      { id: 'downloads', title: 'Open Downloads', symbol: 'arrow.down.circle' },
+    ])
+    if (choice === 'list') openList()
+    if (choice === 'collections') openCollections()
+    if (choice === 'downloads') nav.push('Downloads')
+  }
   const start = page * 12
   const description = stripHtml(media.description)
   return (
@@ -55,7 +73,13 @@ export function Anime() {
           <Button variant="primary" symbol="play.fill" title={continueEpisode ? 'Continue EP ' + next.number : 'Watch'}
             layout={{ flex: 1 }} onPress={() => play(next, true)} />
           <IconButton variant="glass" accessibilityLabel="Choose source" symbol="list.bullet" onPress={() => play(next, false)} />
-        </> : undefined} />
+          {!title.adult && <IconButton variant="glass" accessibilityLabel="Download episodes" symbol="arrow.down.circle"
+            onPress={openDownloads} />}
+          <IconButton variant="glass" accessibilityLabel="More actions" symbol="ellipsis" onPress={() => void more()} />
+        </> : <>
+          <IconButton variant="glass" accessibilityLabel={listLabel} symbol={title.listEntry ? 'checkmark.circle' : 'plus.circle'} onPress={openList} />
+          <IconButton variant="glass" accessibilityLabel="Add to a collection" symbol="rectangle.stack.badge.plus" onPress={openCollections} />
+        </>} />
       <SegmentedControl options={Object.values(tabs)} value={tabs[title.detailTab]}
         onChange={value => title.setDetailTab(value === 'Episodes' ? 'overview' : value === 'About' ? 'about' : 'franchise')} />
       {title.detailTab === 'overview' && <>
@@ -109,32 +133,5 @@ export function Anime() {
           onPress={item.isCurrent ? undefined : () => openMedia(nav, item.id, item.media.type, id)} />)}
       </>}
     </Screen>
-  )
-}
-
-export function Sources() {
-  const nav = useNav()
-  const playback = usePlayback()
-  const controller = getPlaybackController()
-  useEffect(() => () => controller.dismissSheet(), [controller])
-  const close = () => controller.dismissSheet()
-  return (
-    <SheetScreen title={'Episode ' + (playback.selected?.number ?? '')} onClose={close}>
-      {playback.media && <SectionHeader title={displayTitle(playback.media)} />}
-      {playback.searching || playback.playing ? <Spinner /> : null}
-      {Boolean(playback.status && (playback.searching || playback.playing || playback.candidates.length)) && (
-        <Text variant="subhead" layout={{ marginHorizontal: 16, marginBottom: 12 }}>{playback.status}</Text>
-      )}
-      {playback.candidates.map((candidate, index) => (
-        <Row key={candidate.moduleId + index} symbol="play.circle"
-          title={playback.moduleNames[candidate.moduleId] ?? candidate.moduleId}
-          subtitle={[candidate.quality, candidate.kind.toUpperCase(), candidate.subtitle ? 'Subtitles' : null].filter(Boolean).join(' · ')}
-          disabled={playback.playing} onPress={() => void controller.playCandidate(candidate)} />
-      ))}
-      {!playback.searching && !playback.playing && playback.candidates.length === 0 && (
-        <EmptyState title="No sources available" symbol="puzzlepiece.extension" message={playback.status}
-          action={<Button title="Manage modules" onPress={() => { close(); nav.push('Modules', undefined) }} />} />
-      )}
-    </SheetScreen>
   )
 }

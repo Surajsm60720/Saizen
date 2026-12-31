@@ -62,7 +62,7 @@ export function seedListEdit(result: ViewerListEntryResult, hint?: ListEditValue
       ready: true,
       isNew: false,
       values: toValues(result.entry),
-      loadError: 'Using cached list values — AniList was briefly unavailable.'
+      loadError: 'Showing your last saved values. AniList didn’t respond.'
     }
   }
   if (hint) {
@@ -70,15 +70,14 @@ export function seedListEdit(result: ViewerListEntryResult, hint?: ListEditValue
       ready: true,
       isNew: false,
       values: hint,
-      loadError: 'Using on-page list values — could not re-check AniList.'
+      loadError: 'Showing the values from this page. AniList didn’t respond.'
     }
   }
   return {
     ready: false,
     isNew: false,
     values: hint ?? null,
-    loadError:
-      'Could not load your AniList entry (rate limit or offline). Close and try again — Save is blocked so we do not overwrite Watching with defaults.'
+    loadError: 'Couldn’t load your list entry. Close this and try again in a moment.'
   }
 }
 
@@ -112,7 +111,7 @@ export async function saveListEdit(opts: {
     repeat: opts.values.repeat
   })
   if (res.anilist === 'error' && res.mal === 'error') {
-    throw new Error(res.errors[0] || 'Failed to save list entry')
+    throw new Error(res.errors[0] || 'Couldn’t save. Check your connection and try again.')
   }
   const next: ListEditValues = {
     entryId: res.entryId ?? opts.values.entryId,
@@ -149,7 +148,7 @@ export async function deleteListEdit(opts: {
   if (res.anilist !== 'ok' && res.mal !== 'ok') {
     throw new Error(
       res.errors[0] ||
-        'Could not delete this entry from AniList or MAL. Check your connection and try again.'
+        'Couldn’t remove this entry. Check your connection and try again.'
     )
   }
 }
