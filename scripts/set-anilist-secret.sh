@@ -2,7 +2,7 @@
 # Write AniList Client Secret into the gitignored local Swift file (not Settings / not NEXT_PUBLIC).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET="$ROOT/ios/App/SaizenCore/Auth/AnilistSecret.local.swift"
+TARGET="$ROOT/packages/SaizenCore/Auth/AnilistSecret.local.swift"
 
 if [[ $# -ge 1 ]]; then
   SECRET="$1"
@@ -32,4 +32,4 @@ enum AnilistSecretLocal {
 EOF
 
 echo "Wrote $TARGET"
-echo "Run: pnpm sync:ios  (or bash scripts/sync-swift-into-cap.sh) then Clean Build in Xcode."
+echo "Run: SAIZEN_CONFIGURE_ANILIST=1 SAIZEN_CONFIGURATION=Release apps/macos/build.sh"

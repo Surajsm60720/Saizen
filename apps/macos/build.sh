@@ -2,13 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # Only the two public client IDs belong in the app bundle.
-if [[ -f ../web/.env.local ]]; then
+ENV_FILE=""
+if [[ -f ./.env.local ]]; then
+  ENV_FILE="./.env.local"
+elif [[ -f ../../nitro/.env.local ]]; then
+  ENV_FILE="../../nitro/.env.local"
+fi
+if [[ -n "$ENV_FILE" ]]; then
   while IFS='=' read -r key value; do
     case "$key" in
-      NEXT_PUBLIC_ANILIST_CLIENT_ID) export SAIZEN_ANILIST_ID="${value//\"/}" ;;
-      NEXT_PUBLIC_MAL_CLIENT_ID) export SAIZEN_MAL_ID="${value//\"/}" ;;
+      NEXT_PUBLIC_ANILIST_CLIENT_ID|NITRO_PUBLIC_ANILIST_CLIENT_ID|ANILIST_CLIENT_ID) export SAIZEN_ANILIST_ID="${value//\"/}" ;;
+      NEXT_PUBLIC_MAL_CLIENT_ID|NITRO_PUBLIC_MAL_CLIENT_ID|MAL_CLIENT_ID) export SAIZEN_MAL_ID="${value//\"/}" ;;
     esac
-  done < ../web/.env.local
+  done < "$ENV_FILE"
 fi
 if [[ -f ../../packages/shared/changelog.json ]]; then
   python3 -c 'import json; data = json.load(open("../../packages/shared/changelog.json"))["mac"]; open("Resources/Changelog.json", "w").write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")'
@@ -28,7 +34,7 @@ if [[ "${SAIZEN_CONFIGURE_ANILIST:-0}" == 1 && "${1:-build}" == build ]]; then
 from pathlib import Path
 import re, subprocess, sys
 
-source = Path("../../ios/App/SaizenCore/Auth/AnilistSecret.local.swift")
+source = Path("../../packages/SaizenCore/Auth/AnilistSecret.local.swift")
 match = re.search(r'^\s*static let value:\s*String\?\s*=\s*"([^"\n]+)"', source.read_text(), re.M)
 if not match:
     raise SystemExit("No local AniList developer credential configured.")

@@ -41,6 +41,10 @@ class Handler(BaseHTTPRequestHandler):
             status, data = 503, b'Unavailable'
         elif name == 'slow':
             time.sleep(0.4)
+        elif name == 'frozen-startup':
+            # Accept the connection and never send response headers to simulate a frozen host.
+            time.sleep(30)
+            return
         elif name in ('healthy-stream', 'slow-stream', 'dead-stream'):
             total = len(video)
             start, end, is_range = 0, total - 1, False

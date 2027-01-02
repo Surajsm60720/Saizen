@@ -279,4 +279,24 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(normal.eligible(entries + [invalid]).map(\.id), [entries[1].id])
         XCTAssertEqual(adult.eligible(entries + [invalid]).map(\.id), [entries[0].id])
     }
+
+    func testAppearanceSliderGrooveHaptics() {
+        var haptics = SliderGrooveHaptics(step: 1, minInterval: 0.015)
+        haptics.sync(to: 41)
+
+        // Programmatic updates (Preset click / Reset appearance) must not fire haptics.
+        XCTAssertNil(haptics.pattern(for: 200, in: 0...360, isEditing: false, now: 1.0))
+
+        // Scrubbing across discrete grooves emits alignment ticks.
+        XCTAssertEqual(haptics.pattern(for: 201, in: 0...360, isEditing: true, now: 1.02), .alignment)
+        // Same groove does not re-fire.
+        XCTAssertNil(haptics.pattern(for: 201, in: 0...360, isEditing: true, now: 1.05))
+        // Rapid drag within minInterval is throttled for interior ticks.
+        XCTAssertNil(haptics.pattern(for: 202, in: 0...360, isEditing: true, now: 1.025))
+        XCTAssertEqual(haptics.pattern(for: 203, in: 0...360, isEditing: true, now: 1.04), .alignment)
+
+        // Endpoints always fire firmer levelChange detent even immediately after a tick.
+        XCTAssertEqual(haptics.pattern(for: 360, in: 0...360, isEditing: true, now: 1.041), .levelChange)
+        XCTAssertEqual(haptics.pattern(for: 0, in: 0...100, isEditing: true, now: 1.042), .levelChange)
+    }
 }

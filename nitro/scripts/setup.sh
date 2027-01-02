@@ -12,12 +12,8 @@ fi
 source scripts/env.sh
 
 # Optional. Without these the app builds with no libtorrent or VLC fallback.
-if [ ! -d vendor/libtorrent-ios ] && [ -d "$REPO/ios/vendor/libtorrent-ios" ]; then
-  cp -cR "$REPO/ios/vendor/libtorrent-ios" vendor/
-fi
-VLC="$REPO/apps/mobile/ios/App/Pods/MobileVLCKit/MobileVLCKit.xcframework"
-if [ ! -d vendor/MobileVLCKit.xcframework ] && [ -d "$VLC" ]; then
-  cp -cR "$VLC" vendor/
+if [ ! -d vendor/MobileVLCKit.xcframework ]; then
+  echo "Note: nitro/vendor/MobileVLCKit.xcframework not present (VLC fallback disabled)."
 fi
 
 [ -f .env.local ] || cp .env.example .env.local

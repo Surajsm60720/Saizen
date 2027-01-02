@@ -29,13 +29,27 @@ enum StreamProbe {
     }
     guard var list = parse(text, base: head.url) else { return nil }
     let height = list.height
-    // The first variant is the one a player opens. Fall back once, because some lists carry a dead one.
+    // Probe the top two variants concurrently so a dead first variant doesn't stall fallback.
     if !list.variants.isEmpty {
-      var media: Playlist?
-      for url in list.variants.prefix(2) where media == nil {
-        guard let next = try? await read(url, headers: stream.headers), let text = next.playlist,
-              let found = parse(text, base: next.url), found.firstSegment != nil else { continue }
-        media = found
+      let candidates = Array(list.variants.prefix(2))
+      let media: Playlist? = await withTaskGroup(of: (Int, Playlist?).self) { group in
+        for (idx, url) in candidates.enumerated() {
+          group.addTask {
+            guard let next = try? await read(url, headers: stream.headers), let text = next.playlist,
+                  let found = parse(text, base: next.url), found.firstSegment != nil else { return (idx, nil) }
+            return (idx, found)
+          }
+        }
+        var best: (Int, Playlist)?
+        for await (idx, found) in group {
+          guard let found else { continue }
+          if idx == 0 {
+            group.cancelAll()
+            return found
+          }
+          if best == nil || idx < best!.0 { best = (idx, found) }
+        }
+        return best?.1
       }
       guard let media else { return nil }
       list = media
@@ -52,7 +66,7 @@ enum StreamProbe {
         guard let bytes = try? await read(segment, headers: headers, partial: true) else { return true }
         return bytes.data.isEmpty || isPage(bytes.data)
       }
-      group.addTask { try? await Task.sleep(for: .milliseconds(1200)); return false }
+      group.addTask { try? await Task.sleep(for: .milliseconds(900)); return false }
       defer { group.cancelAll() }
       return await group.next() ?? false
     }
@@ -72,7 +86,7 @@ enum StreamProbe {
   /// Reads a whole playlist, or only the first bytes of anything else.
   private static func read(_ url: URL, headers: [String: String], partial: Bool = false) async throws -> Answer {
     guard url.scheme?.lowercased() == "https" else { throw URLError(.appTransportSecurityRequiresSecureConnection) }
-    var request = URLRequest(url: url, timeoutInterval: 10)
+    var request = URLRequest(url: url, timeoutInterval: 6)
     headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     if partial { request.setValue("bytes=0-1023", forHTTPHeaderField: "Range") }
     let (bytes, response) = try await ModuleFetchSession.connections.bytes(for: request)
@@ -138,7 +152,7 @@ enum StreamProbe {
               let size = try? await track.load(.naturalSize), size.height.isFinite, size.height > 0 else { return 0 }
         return Int(size.height)
       }
-      group.addTask { try? await Task.sleep(for: .seconds(4)); return 0 }
+      group.addTask { try? await Task.sleep(for: .milliseconds(1500)); return 0 }
       defer { group.cancelAll() }
       return await group.next() ?? 0
     }

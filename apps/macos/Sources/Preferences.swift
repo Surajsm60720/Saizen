@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -329,9 +330,88 @@ struct AppearanceSettings: View {
     }
 
     private func slider(_ label: String, _ value: Binding<Double>, max: Double = 100) -> some View {
+        GrooveSlider(label: label, value: value, range: 0...max, step: 1, unit: max == 360 ? "°" : "%")
+    }
+}
+
+/// Tracks discrete slider groove crossings and emits native Force Touch trackpad haptics.
+struct SliderGrooveHaptics {
+    let step: Double
+    let minInterval: TimeInterval
+    private(set) var lastGroove: Int?
+    private(set) var lastFiredAt: TimeInterval = -.infinity
+
+    init(step: Double = 1, minInterval: TimeInterval = 0.015) {
+        self.step = max(step, .leastNonzeroMagnitude)
+        self.minInterval = minInterval
+    }
+
+    func groove(for value: Double) -> Int {
+        Int((value / step).rounded())
+    }
+
+    mutating func sync(to value: Double) {
+        lastGroove = groove(for: value)
+    }
+
+    mutating func pattern(
+        for value: Double,
+        in range: ClosedRange<Double>,
+        isEditing: Bool,
+        now: TimeInterval
+    ) -> NSHapticFeedbackManager.FeedbackPattern? {
+        let current = groove(for: value)
+        defer { lastGroove = current }
+        guard isEditing else { return nil }
+        guard let previous = lastGroove, previous != current else { return nil }
+        let minGroove = groove(for: range.lowerBound)
+        let maxGroove = groove(for: range.upperBound)
+        let isBoundary = current == minGroove || current == maxGroove
+        guard isBoundary || (now - lastFiredAt) >= minInterval else { return nil }
+        lastFiredAt = now
+        return isBoundary ? .levelChange : .alignment
+    }
+}
+
+private struct GrooveSlider: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let unit: String
+    @State private var isEditing = false
+    @State private var haptics: SliderGrooveHaptics
+
+    init(label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double = 1, unit: String) {
+        self.label = label
+        self._value = value
+        self.range = range
+        self.step = step
+        self.unit = unit
+        var initial = SliderGrooveHaptics(step: step)
+        initial.sync(to: value.wrappedValue)
+        self._haptics = State(initialValue: initial)
+    }
+
+    var body: some View {
         GroupedRow(title: label) {
-            Slider(value: value, in: 0...max, step: 1).frame(maxWidth: 260).accessibilityLabel(label)
-            Text("\(Int(value.wrappedValue))" + (max == 360 ? "°" : "%")).monospacedDigit()
+            Slider(value: $value, in: range, step: step) { editing in
+                if editing { haptics.sync(to: value) }
+                isEditing = editing
+            }
+            .frame(maxWidth: 260)
+            .accessibilityLabel(label)
+            .onChange(of: value) { _, next in
+                if let pattern = haptics.pattern(
+                    for: next,
+                    in: range,
+                    isEditing: isEditing,
+                    now: ProcessInfo.processInfo.systemUptime
+                ) {
+                    NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+                }
+            }
+            Text("\(Int(value.rounded()))\(unit)").monospacedDigit()
                 .foregroundStyle(Color.text2).frame(width: 44, alignment: .trailing)
         }
     }

@@ -25,10 +25,6 @@ test('generated changelog copies stay in sync with packages/shared/changelog.jso
       expected: [...(source.ios ?? []), ...shared],
     },
     {
-      path: resolve(repoRoot, 'apps/web/src/lib/changelog.generated.json'),
-      expected: [...(source.web ?? []), ...shared],
-    },
-    {
       path: resolve(repoRoot, 'apps/macos/Resources/Changelog.json'),
       expected: source.mac ?? [],
     },

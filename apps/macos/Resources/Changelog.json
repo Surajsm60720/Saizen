@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2027-01-02",
+    "title": "iOS-parity design, offline cache and reliable playback",
+    "highlights": [
+      "Redesigned Home, Search, Schedule, Title, Modules, Downloads and Settings to match Saizen on iOS, with Force Touch haptics on appearance sliders.",
+      "Home adds personalized Prequels & sequels and favourite-genre rails, and loads your saved home screen and previously opened titles offline.",
+      "Title pages show full franchise watch order with batched AniList lookups, AnimeThemes songs, fuller source-material details, and guards for unaired or caught-up episodes.",
+      "Custom player adds stall and unresponsive-startup failover, per-source remembered subtitles, and faster module resolution.",
+      "Downloads group episodes by season, survive quit and reopen, and keep offline subtitles in Application Support.",
+      "Reconciles concurrent website list edits, filters \"In my list\" across all search pages, explains module health failures in plain words, and supports multi-tag Adult search."
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2026-12-30",
     "title": "Accounts and profiles",

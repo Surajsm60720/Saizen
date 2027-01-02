@@ -1,4 +1,4 @@
-# Saizen for Mac 1.0.1
+# Saizen for Mac 1.1.0
 
 The personal build needs macOS 26 or later, Xcode 26 or later and XcodeGen. It uses a separate sandbox and bundle identifier (`app.saizen.mac`) with outgoing network access. No web build or CocoaPods setup is needed.
 
@@ -12,9 +12,10 @@ xcodebuild -project apps/macos/Saizen.xcodeproj -scheme SaizenUI -destination 'p
 SAIZEN_LIVE_CHECKS=1 apps/macos/build.sh test
 SAIZEN_CONFIGURATION=Release apps/macos/build.sh
 open apps/macos/build/Build/Products/Release/Saizen.app
+bash apps/macos/package-release.sh
 ```
 
-The script generates the Xcode project from `project.yml` and reads the two public client IDs from `apps/web/.env.local` when present. Open `apps/macos/Saizen.xcodeproj` to work in Xcode. The script signs with the first Apple Development certificate it finds, or with `SAIZEN_SIGN_IDENTITY`. Keep using the same one: macOS ties saved sign-ins and app data to it, and an ad-hoc build asks for access again after every change.
+The script generates the Xcode project from `project.yml` and reads the two public client IDs from `apps/macos/.env.local` (falling back to `nitro/.env.local`) when present. Open `apps/macos/Saizen.xcodeproj` to work in Xcode. The script signs with the first Apple Development certificate it finds, or with `SAIZEN_SIGN_IDENTITY`. Keep using the same one: macOS ties saved sign-ins and app data to it, and an ad-hoc build asks for access again after every change.
 
 ## Accounts
 
@@ -52,6 +53,6 @@ Each title has one latest checkpoint. The newest timestamp wins, including a del
 
 ## Verification
 
-Run the UI test in an unlocked desktop session with UI testing enabled for Xcode. The test build uses a separate application identifier and sandbox. The local tests use the repository’s sample MP4 and a JavaScript fixture. To include the queue test, start `python3 scripts/reliability/fixtures.py apps/mobile/ios/App/App/Resources/sample-test.mp4 apps/macos/build/port` in a second terminal. Run `SAIZEN_TEST_PORT="$(cat apps/macos/build/port)" SAIZEN_LIVE_CHECKS=1 apps/macos/build.sh test` and stop the fixture after the test. They cover playback, resume, cancellation, module response parsing and subtitle timing. The Mac target compiles the canonical module engine and caption policy from `ios/App/SaizenCore`. After changing those files, sync them into the iOS project and check both builds.
+Run the UI test in an unlocked desktop session with UI testing enabled for Xcode. The test build uses a separate application identifier and sandbox. The local tests use the repository’s sample MP4 and a JavaScript fixture. To include the queue test, start `python3 scripts/reliability/fixtures.py assets/sample-test.mp4 apps/macos/build/port` in a second terminal. Run `SAIZEN_TEST_PORT="$(cat apps/macos/build/port)" SAIZEN_LIVE_CHECKS=1 apps/macos/build.sh test` and stop the fixture after the test. They cover playback, resume, cancellation, module response parsing and subtitle timing. The Mac target compiles the canonical module engine and caption policy from `packages/SaizenCore`. After changing shared Swift files, mirror updates into `nitro/Modules/Core/engine/SaizenCore` and check both builds.
 
 The [parity audit](docs/macos-parity.md) tracks the iOS routes and remaining gaps. See the [Mac plan](docs/macos-plan.md) for release checks.

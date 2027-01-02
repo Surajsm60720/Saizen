@@ -54,7 +54,9 @@ private final class ShowResolveCache: @unchecked Sendable {
   private let lock = NSLock()
   private var showURLs: [String: Entry<String>] = [:]
   private var episodeLists: [String: Entry<[[String: Any]]>] = [:]
+  private var episodeStreams: [String: Entry<[StreamCandidate]>] = [:]
   private let ttl: TimeInterval = 600
+  private let streamTTL: TimeInterval = 180
 
   private func showKey(moduleId: String, query: String) -> String {
     "\(moduleId)|\(query.lowercased())"
@@ -62,6 +64,24 @@ private final class ShowResolveCache: @unchecked Sendable {
 
   private func episodeKey(moduleId: String, showURL: String) -> String {
     "\(moduleId)|\(showURL)"
+  }
+
+  private func streamKey(moduleId: String, showURL: String, episode: Int) -> String {
+    "\(moduleId)|\(showURL)|\(episode)"
+  }
+
+  func cachedStreams(moduleId: String, showURL: String, episode: Int) -> [StreamCandidate]? {
+    lock.lock(); defer { lock.unlock() }
+    let key = streamKey(moduleId: moduleId, showURL: showURL, episode: episode)
+    guard let entry = episodeStreams[key], Date().timeIntervalSince(entry.at) < streamTTL else { return nil }
+    return entry.value
+  }
+
+  func storeStreams(moduleId: String, showURL: String, episode: Int, streams: [StreamCandidate]) {
+    guard !streams.isEmpty else { return }
+    lock.lock()
+    episodeStreams[streamKey(moduleId: moduleId, showURL: showURL, episode: episode)] = Entry(value: streams, at: Date())
+    lock.unlock()
   }
 
   func cachedShowURL(moduleId: String, query: String) -> String? {
@@ -187,7 +207,7 @@ public final class StreamResolver: @unchecked Sendable {
 
   private static let concurrentModules = 8
   /// One slow source may use this long before the scan moves on without it.
-  private static let moduleLimit: Double = 40
+  private static let moduleLimit: Double = 20
 
   /// False when the time ran out first.
   private static func withLimit(seconds: Double, _ work: @escaping @Sendable () async -> Void) async -> Bool {
@@ -520,6 +540,11 @@ public final class StreamResolver: @unchecked Sendable {
       var results: [Int: [StreamCandidate]] = [:]
       for ep in episodes {
         if Task.isCancelled { break }
+        if let cached = cache.cachedStreams(moduleId: id, showURL: show, episode: ep) {
+          results[ep] = cached
+          await onFound?(cached)
+          continue
+        }
         guard let url = pickEpisodeURL(from: rows, episode: ep) else {
           record("missing", incomplete: true)
           continue
@@ -531,6 +556,7 @@ public final class StreamResolver: @unchecked Sendable {
             record(raw.isEmpty ? "empty" : "unavailable", incomplete: incomplete)
             continue
           }
+          cache.storeStreams(moduleId: id, showURL: show, episode: ep, streams: verified)
           results[ep] = verified
           record("ready", incomplete: incomplete,
                         height: verified.map { parseQuality($0.quality) }.max() ?? 0)
@@ -582,7 +608,7 @@ public final class StreamResolver: @unchecked Sendable {
           return (index, candidate)
         }
       }
-      for _ in 0..<4 { start() }
+      for _ in 0..<6 { start() }
       while let (index, candidate) = await group.next() {
         if let candidate {
           verified[index] = candidate

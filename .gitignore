@@ -9,10 +9,7 @@ node_modules/
 dist/
 build/
 .next/
-apps/web/out/
-apps/web/build/
-apps/mobile/dist/
-apps/mobile/www/
+*.dmg
 
 # Env / secrets
 .env
@@ -43,11 +40,9 @@ Thumbs.db
 .cursor/
 .derivedData/
 .derived-data/
+.agents/
 
-# —— iOS / Xcode ——
-apps/mobile/ios/App/Pods/
-apps/mobile/ios/App/build/
-apps/mobile/ios/DerivedData/
+# —— iOS / macOS / Xcode ——
 **/DerivedData/
 **/xcuserdata/
 *.xcuserstate
@@ -55,24 +50,6 @@ apps/mobile/ios/DerivedData/
 *.ipa
 *.dSYM/
 *.dSYM.zip
-
-# Local Cap sync copies are generated — canonical Swift lives in ios/App/
-# Keep the Cap project shell; ignore accidental local overrides if needed.
-
-# —— libtorrent vendor (rebuild with scripts/build-libtorrent-ios.sh) ——
-# Full Boost/libtorrent source + static libs are multi‑GB; never commit.
-/ios/vendor/**
-!/ios/vendor/README.md
-/vendor/
-**/build-libtorrent.log
-
-# Spike build products
-ios/spike/**/build/
-ios/spike/**/DerivedData/
-
-# Capacitor / Cordova leftovers
-apps/mobile/ios/App/App/public/
-!.gitkeep
 
 # Test / local torrent scratch
 *.torrent

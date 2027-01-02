@@ -34,9 +34,12 @@ final class Playback {
     private var stallTask: Task<Void, Never>?
     private var stallTaskToken = UUID()
     private var stallAttempts = 0
+    private var startupTask: Task<Void, Never>?
+    private var startupTaskToken = UUID()
     private var userPaused = false
     var stallCheckInterval: Duration = .seconds(5)
     var maxStalledChecks: Int = 3
+    var startupTimeout: Duration = .seconds(15)
     private var failed: [StreamCandidate] = []
     private var pendingResume: Double
     private var lastSave = Date.distantPast
@@ -150,6 +153,9 @@ final class Playback {
                 }
             }
         }
+        if !stream.url.isFileURL {
+            scheduleStartupTimeout(for: stream, item: item)
+        }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self, weak item] time in
             MainActor.assumeIsolated {
                 guard let self, let item, self.player.currentItem === item else { return }
@@ -188,6 +194,8 @@ final class Playback {
     }
 
     private func ready(_ item: AVPlayerItem, stream: StreamCandidate) {
+        startupTask?.cancel()
+        startupTask = nil
         loaded = true
         if item.duration.seconds.isFinite { duration = item.duration.seconds }
         media = Task { [weak self] in
@@ -317,6 +325,26 @@ final class Playback {
             }
         }
         return coveringEnd ?? furthest
+    }
+
+    private func scheduleStartupTimeout(for stream: StreamCandidate, item: AVPlayerItem) {
+        startupTask?.cancel()
+        let timeout = startupTimeout
+        let token = UUID()
+        startupTaskToken = token
+        startupTask = Task { [weak self, weak item] in
+            guard let self else { return }
+            defer { if self.startupTaskToken == token { self.startupTask = nil } }
+            do {
+                try await Task.sleep(for: timeout)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, self.startupTaskToken == token, let item,
+                  self.current == stream, self.player.currentItem === item,
+                  !self.loaded, !self.ended, !self.userPaused, item.status == .unknown else { return }
+            self.fail(stream)
+        }
     }
 
     private func scheduleStallRecovery(for stream: StreamCandidate) {
@@ -547,7 +575,13 @@ final class Playback {
         stallTask?.cancel()
         stallTask = nil
         stallAttempts = 0
+        startupTask?.cancel()
+        startupTask = nil
         player.pause()
+        if let existing = player.currentItem {
+            existing.cancelPendingSeeks()
+            existing.asset.cancelLoading()
+        }
         player.replaceCurrentItem(with: nil)
         current = nil
         loaded = false

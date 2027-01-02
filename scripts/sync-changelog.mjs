@@ -17,10 +17,6 @@ const targets = [
     path: resolve(root, 'nitro/src/lib/changelog.generated.json'),
     data: [...(source.ios ?? []), ...shared],
   },
-  {
-    path: resolve(root, 'apps/web/src/lib/changelog.generated.json'),
-    data: [...(source.web ?? []), ...shared],
-  },
 ]
 
 const checkOnly = process.argv.includes('--check')

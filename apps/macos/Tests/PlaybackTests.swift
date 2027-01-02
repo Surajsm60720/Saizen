@@ -246,4 +246,31 @@ extension PlaybackTests {
         XCTAssertEqual(stream.kind, .hls)
         XCTAssertEqual(stream.headers["Referer"], "https://example.org")
     }
+
+    /// A backup or primary source on a frozen server never leaves AVPlayerItem.status == .unknown.
+    /// Startup timeout must fail it over to the next candidate instead of hanging at 0:00.
+    @MainActor
+    func testUnresponsiveStartupTimesOutAndSwitchesToBackup() async throws {
+        let port = try XCTUnwrap(ProcessInfo.processInfo.environment["SAIZEN_TEST_PORT"].flatMap(Int.init),
+                                 "Start scripts/reliability/fixtures.py and set SAIZEN_TEST_PORT")
+        let hungURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/frozen-startup"))
+        let backupURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample-test", withExtension: "mp4"))
+        let anime = try JSONDecoder().decode(Anime.self, from: Data("""
+        {"id":43,"title":{"romaji":"Frozen Host"},"coverImage":{},"genres":[],"synonyms":[],"episodes":12}
+        """.utf8))
+        let hung = StreamCandidate(url: hungURL, moduleId: "frozen-mod", kind: .mp4)
+        let backup = StreamCandidate(url: backupURL, moduleId: "backup-mod", kind: .mp4)
+        let session = Playback(anime: anime, episode: 1, history: History(defaults: nil))
+        defer { session.stop() }
+        session.player.isMuted = true
+        session.startupTimeout = .milliseconds(400)
+        session.play(hung, alternatives: [hung, backup])
+        do {
+            try await waitUntil(timeout: 8) { session.current == backup && session.player.currentTime().seconds > 0.3 }
+        } catch {
+            XCTFail("Timed out: current=\(session.current?.moduleId ?? "nil") loaded=\(session.loaded) failed=\(session.failedSources.map(\.moduleId)) error=\(session.error ?? "nil") status=\(session.player.currentItem?.status.rawValue ?? -1) pos=\(session.player.currentTime().seconds)")
+        }
+        XCTAssertEqual(session.failedSources, [hung])
+        XCTAssertNil(session.error)
+    }
 }

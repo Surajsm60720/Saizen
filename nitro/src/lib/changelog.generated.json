@@ -1,11 +1,14 @@
 [
   {
     "version": "1.6.0",
-    "date": "2026-12-30",
+    "date": "2027-01-02",
     "title": "Saizen goes native",
     "highlights": [
-      "Rebuilt with native iOS navigation, controls and Liquid Glass.",
-      "Installs alongside the previous app."
+      "Rebuilt with native iOS navigation, UIKit controls and Liquid Glass, replacing the legacy web shell under app.saizen.",
+      "Character, voice actor and staff pages load full role and credit histories, and uncapped rails show every item directly.",
+      "Faster stream resolution with short-lived stream caching and concurrent HLS variant checks.",
+      "Detects offline state, refreshes title pages automatically when back online, and reports AniList outages clearly.",
+      "Hardened module security with HTTPS-only media connections, private-network blocking and SHA-256 script verification."
     ]
   },
   {

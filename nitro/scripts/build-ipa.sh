@@ -22,7 +22,7 @@ done
 
 VERSION="1.6.0"
 OUT_DIR="$ROOT/dist"
-OUT_IPA="$OUT_DIR/Saizen-nitro-v${VERSION}.ipa"
+OUT_IPA="$OUT_DIR/Saizen-v${VERSION}.ipa"
 DERIVED="$ROOT/.nitro/build-ipa"
 APP_NAME="Saizen.app"
 
@@ -76,6 +76,7 @@ bash "$ROOT/scripts/secret-scan.sh" "$APP_PATH"
 bash "$ROOT/scripts/secret-scan.sh" "$APP_PATH/main.hbc"
 
 mkdir -p "$OUT_DIR"
+rm -f "$OUT_IPA"
 STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/Payload"
 cp -R "$APP_PATH" "$STAGE/Payload/Saizen.app"

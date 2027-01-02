@@ -7,8 +7,8 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-src=ios/App/SaizenCore/Downloads/DownloadValidation.swift
-movie=apps/mobile/ios/App/App/Resources/sample-test.mp4
+src=packages/SaizenCore/Downloads/DownloadValidation.swift
+movie=assets/sample-test.mp4
 swiftc "$src" scripts/reliability/DownloadChecks.swift -o "$work/check"
 "$work/check" "$movie"
 swiftc "$src" scripts/reliability/Transfers.swift -o "$work/transfers"

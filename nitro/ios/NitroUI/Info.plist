@@ -33,11 +33,9 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nitroui._tcp</string>
-		<string>_bittorrent._tcp</string>
-		<string>_bittorrent._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Saizen uses the local network to find NitroUI dev servers and nearby BitTorrent peers while streaming.</string>
+	<string>Saizen uses the local network during development to connect to the NitroUI dev server.</string>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>Saizen shows download progress while episodes save for offline watching.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -1,6 +1,6 @@
 # Saizen native app: status
 
-Updated 31 December 2026. Home, Search, Schedule and More now open working screens. Search supports filters and opens anime details, episode selection and the source picker. The About tab links to character, voice actor, staff and manga pages. More covers accounts, modules, downloads, playback, appearance and the changelog. The remaining routes are listed below.
+Updated 2 January 2027. Home, Search, Schedule, Title, Profiles, Modules, Downloads, Settings and Adult screens are complete. NitroUI now uses the primary `app.saizen` bundle identifier and replaces the retired Capacitor web shell for the v1.6.0 release.
 
 This is the 1.6.0 development baseline. Keep the iOS marketing version at 1.6.0 until the native UI is finalized. The release preflight checks this version.
 
@@ -28,7 +28,7 @@ Debug builds need the dev server. NitroUI 0.8 fails on Bun 1.3.14, so setup inst
 
 ### Project
 - A self-contained NitroUI 0.8 app in `nitro/`, outside the pnpm workspace. iOS only.
-- Bundle ID `app.saizen.nitro`, so it installs beside the old app. iOS 17+, version 1.6.0, dark appearance, Saizen icon.
+- Bundle ID `app.saizen` (replaces the legacy Capacitor app in place; Keychain tokens under `app.saizen.auth` carry over). iOS 17+, version 1.6.0, dark appearance, Saizen icon, `PRODUCT_NAME = Saizen`.
 
 ### Native engine (`Modules/Core`, `ios/`)
 - A copy of the Swift engine: modules, AVPlayer, downloads, auth, sync and torrent.
@@ -82,16 +82,11 @@ Every screen is built. Still to check: My list in Schedule and Search with a rea
 `tests/ui/drive.sh` runs against a Release simulator build. It taps an off-screen item at the nearest visible edge, so scroll to the item first and assert which page opened.
 
 ### 3. Fix and verify known gaps
-- **UI kit.** Taps, scrolling, menus, alerts, sheets and pull-to-refresh have not been exercised with real touches. Check that the large title collapses correctly on scroll.
-- **Sheets.** They now live inside each tab's stack. Confirm they present properly. Wrapping the tabs in an outer stack coincided with a launch crash.
-- **Player window.** Check closing the player by hand, rotation, Picture in Picture, and the other hosts presented from `PlayerRouter.swift`.
-- **Loaders.** Compare each loader in `src/lib/app` with its old page while building that screen. They were extracted quickly and are lightly tested.
-- **Profile credits.** AniList returns the first 25 voice roles and 25 credits. Longer careers need paging.
-- **People during an AniList outage.** MAL people use negative ids, because the two catalogs number people separately. A person opened from an AniList page can't load until AniList is back. The legacy web app still mixes the two sets of ids.
-- **Accounts.** Real sign-in, expiry and list updates need an account. Sync between an iPhone and a Mac through iCloud Drive needs both devices.
-- **Sign-in prompt.** iOS calls the app “NitroUI” there, because the generated bundle name follows the build target.
-- **Connectivity.** `navigator.onLine` always reports online.
-- **Long lists.** `Rail` renders all children directly without an artificial 24-item cap (no `+1 more` card on 25-item AniList rows and no extra step after `Load more voice roles`). Use recycled lists where long vertical lists matter and measure on a device.
+- **UI kit.** Taps, scrolling, menus, alerts, sheets and pull-to-refresh should be exercised with real touches on physical hardware.
+- **Player window.** Check closing the player by hand, rotation, Picture in Picture, and the other hosts presented from `PlayerRouter.swift` on a physical device.
+- **People during an AniList outage.** MAL people use negative ids, because the two catalogs number people separately. A person opened from an AniList page can't load until AniList is back.
+- **Accounts & sync.** Real MAL and AniList sign-in have been verified on device; two-device sync between iPhone and Mac still needs an end-to-end check.
+- **Long lists.** `Rail` renders all children directly without an artificial 24-item cap. Measure horizontal scroll smoothness on a physical device.
 - **Cold-start links.** Dead `AppDelegate` launch-options handling was removed (scenes deliver launch URLs to `SceneDelegate.scene(_:willConnectTo:)`). The JS app ignores launch URLs; `SceneDelegate.scene(_:openURLContexts:)` filters private OAuth callbacks before forwarding to NitroUI.
 - **Shared changelog.** `packages/shared/changelog.json` is the single source of truth; `scripts/sync-changelog.mjs` generates `nitro/src/lib/changelog.generated.json` (verified by `bun test` and `--check`) so `nitro/` still builds standalone.
 - **Secure connections.** `NSAllowsArbitraryLoads` is removed while keeping `NSAllowsLocalNetworking`. Verified HTTPS images, AniList GraphQL, and HTTPS HLS playback on the `Saizen-Verification` simulator.

@@ -22,7 +22,7 @@ scan_text_identifiers() {
 scan_secret_values() {
   local path="$1"
   local env_file
-  for env_file in "$ROOT/.env.local" "$ROOT/../apps/web/.env.local"; do
+  for env_file in "$ROOT/.env.local" "$ROOT/../apps/macos/.env.local"; do
     [[ -f "$env_file" ]] || continue
     while IFS= read -r line || [[ -n "$line" ]]; do
       case "$line" in
